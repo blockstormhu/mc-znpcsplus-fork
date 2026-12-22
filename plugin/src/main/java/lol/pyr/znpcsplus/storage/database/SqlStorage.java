@@ -199,6 +199,10 @@ public abstract class SqlStorage implements NpcStorage {
         NpcImpl npc = entry.getNpc();
         HologramImpl hologram = npc.getHologram();
         NpcLocation location = npc.getLocation();
+        String[] other = findOther(connection, entry.getId());
+        if (other != null && !npc.getUuid().toString().equals(other[1])) { // With the same uuid it is this npc under its old id
+            throw new SQLException("The database can't tell the id " + entry.getId() + " from the id " + other[0] + " of another npc, use a different one");
+        }
         try (PreparedStatement ps = connection.prepareStatement("REPLACE INTO " + TABLE_NPCS + " (id, isProcessed, allowCommands, enabled, uuid, world, x, y, z, yaw, pitch, type, hologramOffset, hologramRefreshDelay) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
             ps.setString(1, entry.getId());
             ps.setBoolean(2, entry.isProcessed());
@@ -253,7 +257,7 @@ public abstract class SqlStorage implements NpcStorage {
     public synchronized boolean deleteNpc(NpcEntryImpl entry) {
         try {
             inTransaction(connection -> {
-                if (!isStoredAs(connection, entry.getId())) return;
+                if (findOther(connection, entry.getId()) != null) return;
                 try (PreparedStatement ps = connection.prepareStatement("DELETE FROM " + TABLE_NPCS + " WHERE id = ?")) {
                     ps.setString(1, entry.getId());
                     ps.executeUpdate();
@@ -267,14 +271,15 @@ public abstract class SqlStorage implements NpcStorage {
         }
     }
 
-    // MySQL sees no difference between "arus" and "árus". After a change of the id from one to the other, deleting the
-    // old one would delete the npc itself.
-    private boolean isStoredAs(Connection connection, String id) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement("SELECT id FROM " + TABLE_NPCS + " WHERE id = ?")) {
+    // MySQL sees no difference between "arus" and "árus", so a query for one can find the other. Without this check a
+    // new npc would replace the other one, and deleting the old id after a change would delete the npc itself.
+    private String[] findOther(Connection connection, String id) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT id, uuid FROM " + TABLE_NPCS + " WHERE id = ?")) {
             ps.setString(1, id);
             try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) if (id.equalsIgnoreCase(rs.getString("id"))) return true;
-                return false;
+                if (!rs.next()) return null;
+                String[] stored = {rs.getString("id"), rs.getString("uuid")};
+                return id.equalsIgnoreCase(stored[0]) ? null : stored;
             }
         }
     }

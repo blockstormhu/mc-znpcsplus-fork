@@ -21,7 +21,7 @@ class SqlStorageTest {
     @TempDir Path folder;
     private TestServer server;
     private final List<String> log = new ArrayList<>();
-    private String refusedId, refusedSql, storedId;
+    private String refusedId, refusedSql, storedId, storedUuid;
     private boolean linkageError;
 
     @BeforeEach
@@ -69,6 +69,19 @@ class SqlStorageTest {
         storedId = "arus";
         assertTrue(storage.deleteNpc(server.npc("arus")));
         assertEquals(4, log.stream().filter(sql -> sql.startsWith("DELETE")).count());
+    }
+
+    @Test
+    void anNpcDoesNotReplaceAnotherOneWhoseIdOnlyLooksTheSame() {
+        SqlStorage storage = storage();
+        NpcEntryImpl entry = server.npc("arus");
+        storedId = "árus";
+        storedUuid = "another";
+        assertFalse(storage.saveNpcs(Collections.singletonList(entry)));
+        assertTrue(log.stream().noneMatch(sql -> sql.startsWith("REPLACE")), log::toString);
+        storedUuid = entry.getNpc().getUuid().toString(); // The same npc before its id was changed
+        assertTrue(storage.saveNpcs(Collections.singletonList(entry)));
+        assertTrue(log.stream().anyMatch(sql -> sql.startsWith("REPLACE")), log::toString);
     }
 
     @Test
@@ -126,10 +139,10 @@ class SqlStorageTest {
     }
 
     private ResultSet result(String sql) {
-        Iterator<String> ids = sql.startsWith("SELECT id FROM npcs WHERE") && storedId != null ? Collections.singletonList(storedId).iterator() : Collections.emptyIterator();
+        Iterator<String> ids = sql.startsWith("SELECT id, uuid FROM npcs WHERE") && storedId != null ? Collections.singletonList(storedId).iterator() : Collections.emptyIterator();
         return TestServer.proxy(ResultSet.class, (proxy, method, args) -> {
             if (method.getName().equals("next")) return ids.hasNext();
-            if (method.getName().equals("getString")) return ids.next();
+            if (method.getName().equals("getString")) return "uuid".equals(args[0]) ? storedUuid : ids.next();
             return TestServer.empty(method.getReturnType());
         });
     }
