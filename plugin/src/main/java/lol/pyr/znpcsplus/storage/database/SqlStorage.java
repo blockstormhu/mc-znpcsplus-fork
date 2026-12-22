@@ -169,12 +169,15 @@ public abstract class SqlStorage implements NpcStorage {
         } catch (Exception all) {
             // One npc that the database refuses must not keep the others from being saved
             logger.log(Level.WARNING, "Failed to save all npcs together, trying them one by one: " + all.getMessage());
+            long failing = 0, attempt = 0;
             for (NpcEntryImpl entry : npcs) try {
+                attempt = System.currentTimeMillis();
                 inTransaction(connection -> writeNpc(connection, entry));
             } catch (Exception exception) {
                 success = false;
+                failing += System.currentTimeMillis() - attempt;
                 logger.log(Level.SEVERE, "Failed to save npc with id " + entry.getId(), exception);
-                if (!isReachable() || System.currentTimeMillis() - start > FALLBACK_LIMIT_MILLIS) {
+                if (!isReachable() || failing > FALLBACK_LIMIT_MILLIS) {
                     logger.severe("The database can't be reached or is blocked, the npcs stay unsaved until the next save.");
                     break;
                 }
