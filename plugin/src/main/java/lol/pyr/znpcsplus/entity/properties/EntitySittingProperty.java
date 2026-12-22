@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.entity.properties;
-
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import lol.pyr.znpcsplus.entity.ArmorStandVehicleProperties;
@@ -23,6 +22,12 @@ public class EntitySittingProperty extends EntityPropertyImpl<Boolean> {
 
     @Override
     public void apply(Player player, PacketEntity entity, boolean isSpawned, Map<Integer, EntityData<?>> properties) {
+        synchronized (entity) { // Two viewers can get here at the same time, the npc needs only one seat
+            updateVehicle(entity);
+        }
+    }
+
+    private void updateVehicle(PacketEntity entity) {
         boolean sitting = entity.getProperty(this);
         if (sitting) {
             if (entity.getVehicle() == null) {

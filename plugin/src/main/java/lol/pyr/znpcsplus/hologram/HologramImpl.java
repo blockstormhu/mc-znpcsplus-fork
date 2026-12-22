@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.hologram;
-
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import lol.pyr.znpcsplus.api.hologram.Hologram;
@@ -18,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 public class HologramImpl extends Viewable implements Hologram {
@@ -30,7 +30,7 @@ public class HologramImpl extends Viewable implements Hologram {
     private long refreshDelay = -1;
     private long lastRefresh = System.currentTimeMillis();
     private NpcLocation location;
-    private final List<HologramLine<?>> lines = new ArrayList<>();
+    private final List<HologramLine<?>> lines = new CopyOnWriteArrayList<>();
 
     public HologramImpl(EntityPropertyRegistryImpl propertyRegistry, ConfigManager configManager, PacketFactory packetFactory, LegacyComponentSerializer textSerializer, NpcLocation location) {
         this.propertyRegistry = propertyRegistry;
@@ -48,8 +48,12 @@ public class HologramImpl extends Viewable implements Hologram {
     }
 
     public void addTextLine(String line) {
-        Component component = line.contains("§") ? Component.text(line) : MiniMessage.miniMessage().deserialize(line);
-        addTextLineComponent(textSerializer.deserialize(textSerializer.serialize(component)));
+        addTextLineComponent(parseTextLine(line));
+    }
+
+    private Component parseTextLine(String line) {
+        Component component = line.contains("§") ? Component.text(line.replace('§', '&')) : MiniMessage.miniMessage().deserialize(line);
+        return textSerializer.deserialize(textSerializer.serialize(component));
     }
 
     public void addItemLineStack(org.bukkit.inventory.ItemStack item) {
@@ -87,6 +91,14 @@ public class HologramImpl extends Viewable implements Hologram {
         }
     }
 
+    public List<String> serializeLines() {
+        List<String> result = new ArrayList<>();
+        for (HologramLine<?> line : lines) {
+            result.add(line instanceof HologramItem ? ((HologramItem) line).serialize() : textSerializer.serialize(((HologramText) line).getValue()));
+        }
+        return result;
+    }
+
     public void removeLine(int index) {
         HologramLine<?> line = lines.remove(index);
         for (Player viewer : getViewers()) line.hide(viewer);
@@ -110,7 +122,7 @@ public class HologramImpl extends Viewable implements Hologram {
     }
 
     public void insertTextLine(int index, String line) {
-        insertTextLineComponent(index, textSerializer.deserialize(textSerializer.serialize(MiniMessage.miniMessage().deserialize(line))));
+        insertTextLineComponent(index, parseTextLine(line));
     }
 
     public void insertItemLineStack(int index, org.bukkit.inventory.ItemStack item) {
@@ -184,6 +196,13 @@ public class HologramImpl extends Viewable implements Hologram {
             line.setLocation(location.withY(height));
             height -= lineSpacing;
         }
+    }
+
+    /**
+     * @return the space that all lines take up
+     */
+    public double getHeight() {
+        return lines.size() * configManager.getConfig().lineSpacing();
     }
 
     public void setOffset(double offset) {
