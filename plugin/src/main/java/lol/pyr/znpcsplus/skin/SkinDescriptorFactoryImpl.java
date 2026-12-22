@@ -21,6 +21,11 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
         mirrorDescriptor = new MirrorDescriptor(skinCache);
     }
 
+    // A skin that couldn't be downloaded can't be shown or saved
+    private static SkinDescriptor orNull(PrefetchedDescriptor descriptor) {
+        return descriptor == null || descriptor.getSkin() == null ? null : descriptor;
+    }
+
     @Override
     public SkinDescriptor createMirrorDescriptor() {
         return mirrorDescriptor;
@@ -38,7 +43,7 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
 
     @Override
     public SkinDescriptor createStaticDescriptor(String playerName) {
-        return PrefetchedDescriptor.forPlayer(skinCache, playerName).join();
+        return orNull(PrefetchedDescriptor.forPlayer(skinCache, playerName).join());
     }
 
     @Override
@@ -57,13 +62,13 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
 
     @Override
     public SkinDescriptor createUrlDescriptor(URL url, String variant) {
-        return PrefetchedDescriptor.fromUrl(skinCache, url, variant).join();
+        return orNull(PrefetchedDescriptor.fromUrl(skinCache, url, variant).join());
     }
 
     @Override
     public SkinDescriptor createFileDescriptor(String path) {
         try {
-            return PrefetchedDescriptor.fromFile(skinCache, path).join();
+            return orNull(PrefetchedDescriptor.fromFile(skinCache, path).join());
         } catch (IOException e) {
             e.printStackTrace();
             return null;
