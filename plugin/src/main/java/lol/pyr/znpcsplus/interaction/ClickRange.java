@@ -23,7 +23,7 @@ public final class ClickRange {
      * @return the largest allowed distance between the eyes of the player and the feet of the npc
      */
     public static double limit(double extraHeight, double scale, double size, double hologramHeight) {
-        double height = (PLAYER_HEIGHT + Math.max(0, extraHeight)) * Math.max(1, scale) + Math.max(0, size);
+        double height = (PLAYER_HEIGHT + Math.max(0, extraHeight) + Math.max(0, size)) * Math.max(1, scale);
         return REACH + 2 * height + Math.max(0, hologramHeight);
     }
 }

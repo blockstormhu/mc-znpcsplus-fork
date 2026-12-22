@@ -19,5 +19,6 @@ class NumbersTest {
         assertEquals(3.5, Numbers.parseRelative("~-1.5", 5));
         assertEquals(-2, Numbers.parseRelative("-2", 5));
         assertThrows(CommandExecutionException.class, () -> Numbers.parseFloat("1e300"));
+        assertThrows(CommandExecutionException.class, () -> Numbers.parseRelativeFloat("1e300", 0));
     }
 }

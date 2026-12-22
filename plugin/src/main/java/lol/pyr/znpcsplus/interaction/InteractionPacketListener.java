@@ -62,7 +62,7 @@ public class InteractionPacketListener implements PacketListener {
         NpcEntryImpl entry = npcRegistry.getByEntityId(entityId);
         if (entry == null || !entry.isProcessed()) return;
         NpcImpl npc = entry.getNpc();
-        if (!canClick(player, npc)) return;
+        if (!canClick(player, npc, isCarried(npc))) return;
 
         if (type == InteractionType.RIGHT_CLICK && npc.getType().equals(typeRegistry.getByName("allay"))) {
             PacketEvents.getAPI().getPlayerManager().sendPacket(player,
@@ -87,15 +87,24 @@ public class InteractionPacketListener implements PacketListener {
 
     // The client decides which entity it clicks, so an npc of another world or one that is hidden from the player (for
     // example because of a missing permission) must be refused here
-    static boolean canClick(Player player, NpcImpl npc) {
+    static boolean canClick(Player player, NpcImpl npc, boolean carried) {
         if (!npc.isVisibleTo(player)) return false;
         World world = npc.getWorld();
         if (world == null || !world.equals(player.getWorld())) return false;
+        if (carried) return true;
         Location eyes = player.getEyeLocation();
         NpcLocation location = npc.getLocation();
         double x = eyes.getX() - location.getX(), y = eyes.getY() - location.getY(), z = eyes.getZ() - location.getZ();
         double limit = npc.getClickRange();
         return x * x + y * y + z * z <= limit * limit;
+    }
+
+    // An npc that rides something is where its vehicle is, and that isn't known here
+    private boolean isCarried(NpcImpl npc) {
+        if (npc.getVehicleId() != null) return true;
+        int id = npc.getPacketEntityId();
+        for (NpcEntryImpl other : npcRegistry.getAll()) if (other.getNpc().getPassengers().contains(id)) return true;
+        return false;
     }
 
     private InteractionType wrapClickType(WrapperPlayClientInteractEntity.InteractAction action) {

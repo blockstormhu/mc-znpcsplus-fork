@@ -20,9 +20,7 @@ public final class Numbers {
     }
 
     public static float parseFloat(String input) throws CommandExecutionException {
-        float value = (float) parse(input);
-        if (Float.isInfinite(value)) throw new CommandExecutionException();
-        return value;
+        return toFloat(parse(input));
     }
 
     /**
@@ -31,5 +29,15 @@ public final class Numbers {
     public static double parseRelative(String input, double current) throws CommandExecutionException {
         if (!input.startsWith("~")) return parse(input);
         return input.length() == 1 ? current : current + parse(input.substring(1));
+    }
+
+    public static float parseRelativeFloat(String input, float current) throws CommandExecutionException {
+        return toFloat(parseRelative(input, current));
+    }
+
+    private static float toFloat(double value) throws CommandExecutionException {
+        float result = (float) value;
+        if (Float.isInfinite(result)) throw new CommandExecutionException();
+        return result;
     }
 }

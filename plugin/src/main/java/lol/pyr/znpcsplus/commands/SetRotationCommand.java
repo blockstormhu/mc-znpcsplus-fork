@@ -25,8 +25,8 @@ public class SetRotationCommand implements CommandHandler {
     public void run(CommandContext context) throws CommandExecutionException {
         context.setUsage(context.getLabel() + " setrotation <id> <yaw> <pitch>");
         NpcImpl npc = context.parse(NpcEntryImpl.class).getNpc();
-        float yaw = (float) Numbers.parseRelative(context.popString(), npc.getLocation().getYaw());
-        float pitch = (float) Numbers.parseRelative(context.popString(), npc.getLocation().getPitch());
+        float yaw = Numbers.parseRelativeFloat(context.popString(), npc.getLocation().getYaw());
+        float pitch = Numbers.parseRelativeFloat(context.popString(), npc.getLocation().getPitch());
         if (pitch < -90 || pitch > 90) {
             pitch = Math.min(Math.max(pitch, -90), 90);
             context.send(Component.text("Warning: pitch is outside of the -90 to 90 range. It has been normalized to " + pitch + ".", NamedTextColor.YELLOW));

@@ -24,23 +24,29 @@ class ClickTest {
 
     @Test
     void aPlayerNextToTheNpcCanClickIt() {
-        assertTrue(InteractionPacketListener.canClick(viewer("world", 5), npc));
+        assertTrue(InteractionPacketListener.canClick(viewer("world", 5), npc, false));
     }
 
     @Test
     void anNpcThatIsHiddenFromThePlayerCantBeClicked() {
-        assertFalse(InteractionPacketListener.canClick(TestServer.player(new Location(Bukkit.getWorld("world"), 1, 64, 2)), npc));
+        assertFalse(InteractionPacketListener.canClick(TestServer.player(new Location(Bukkit.getWorld("world"), 1, 64, 2)), npc, false));
     }
 
     @Test
     void anNpcOfAnotherWorldCantBeClicked() {
         TestServer.addWorld("other");
-        assertFalse(InteractionPacketListener.canClick(viewer("other", 1), npc));
+        assertFalse(InteractionPacketListener.canClick(viewer("other", 1), npc, false));
     }
 
     @Test
     void anNpcThatIsFarAwayCantBeClicked() {
-        assertFalse(InteractionPacketListener.canClick(viewer("world", 25), npc));
+        assertFalse(InteractionPacketListener.canClick(viewer("world", 25), npc, false));
+    }
+
+    @Test
+    void anNpcOnAVehicleCanBeClickedWhereverTheVehicleIsButNotWhenHidden() {
+        assertTrue(InteractionPacketListener.canClick(viewer("world", 25), npc, true));
+        assertFalse(InteractionPacketListener.canClick(TestServer.player(new Location(Bukkit.getWorld("world"), 1, 64, 2)), npc, true));
     }
 
     @Test
@@ -48,6 +54,7 @@ class ClickTest {
         assertEquals(10, ClickRange.limit(0, 1, 0, 0));
         assertTrue(ClickRange.limit(10.025, 1, 0, 0) > 25); // Giant
         assertTrue(ClickRange.limit(0, 4, 0, 0) > 20);
+        assertTrue(ClickRange.limit(0, 4, 10, 0) > 80); // Scaled slime
         assertEquals(10, ClickRange.limit(-1.5, 0.1, 0, 0)); // Small npcs keep the normal range
     }
 
