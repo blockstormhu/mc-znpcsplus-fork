@@ -1,14 +1,13 @@
 package lol.pyr.znpcsplus.conversion.znpcs;
-
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import lol.pyr.znpcsplus.api.interaction.InteractionAction;
 import lol.pyr.znpcsplus.api.interaction.InteractionType;
 import lol.pyr.znpcsplus.api.skin.SkinDescriptor;
 import lol.pyr.znpcsplus.config.ConfigManager;
 import lol.pyr.znpcsplus.conversion.DataImporter;
+import lol.pyr.znpcsplus.conversion.ImportUtil;
 import lol.pyr.znpcsplus.conversion.znpcs.model.*;
 import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
@@ -20,31 +19,37 @@ import lol.pyr.znpcsplus.interaction.playercommand.PlayerCommandAction;
 import lol.pyr.znpcsplus.interaction.switchserver.SwitchServerAction;
 import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcImpl;
+import lol.pyr.znpcsplus.npc.NpcTypeImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
 import lol.pyr.znpcsplus.packets.PacketFactory;
 import lol.pyr.znpcsplus.scheduling.TaskScheduler;
 import lol.pyr.znpcsplus.skin.SkinImpl;
 import lol.pyr.znpcsplus.skin.cache.MojangSkinCache;
-import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.MirrorDescriptor;
+import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.PrefetchedDescriptor;
 import lol.pyr.znpcsplus.util.BungeeConnector;
 import lol.pyr.znpcsplus.util.ItemSerializationUtil;
 import lol.pyr.znpcsplus.util.LookType;
+import lol.pyr.znpcsplus.util.NamedColor;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import net.kyori.adventure.platform.bukkit.BukkitAudiences;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.bukkit.DyeColor;
-import org.bukkit.inventory.ItemStack;
 
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class ZNpcImporter implements DataImporter {
+    private final static Logger logger = Logger.getLogger("ZNPCsPlus ZNPCs Importer");
+
     private final ConfigManager configManager;
     private final BukkitAudiences adventure;
     private final TaskScheduler taskScheduler;
@@ -79,133 +84,134 @@ public class ZNpcImporter implements DataImporter {
 
     @Override
     public Collection<NpcEntryImpl> importData() {
-        ZNpcsModel[] models;
-        try (BufferedReader fileReader = Files.newBufferedReader(dataFile.toPath())) {
-            JsonElement element = JsonParser.parseReader(fileReader);
-            models = gson.fromJson(element, ZNpcsModel[].class);
-        } catch (IOException e) {
-            e.printStackTrace();
-            return Collections.emptyList();
-        }
+        ZNpcsModel[] models = read(dataFile, ZNpcsModel[].class);
         if (models == null) return Collections.emptyList();
 
+        // Only servers that used conversations have this file
+        ZnpcsConversations[] conversations = conversationFile.isFile() ? read(conversationFile, ZnpcsConversations[].class) : null;
+        if (conversations == null) conversations = new ZnpcsConversations[0];
 
-        ZnpcsConversations[] conversations;
-        try (BufferedReader fileReader = Files.newBufferedReader(conversationFile.toPath())) {
-            JsonElement element = JsonParser.parseReader(fileReader);
-            conversations = gson.fromJson(element, ZnpcsConversations[].class);
-        } catch (IOException e) {
-            e.printStackTrace();
-            return Collections.emptyList();
+        List<NpcEntryImpl> entries = new ArrayList<>(models.length);
+        for (ZNpcsModel model : models) try {
+            entries.add(convert(model, conversations));
+        } catch (RuntimeException exception) {
+            logger.log(Level.SEVERE, "Failed to import the npc with id " + (model == null ? "?" : model.getId()), exception);
         }
-        if (conversations == null) return Collections.emptyList();
+        return entries;
+    }
+
+    private <T> T read(File file, Class<T> type) {
+        try (BufferedReader reader = Files.newBufferedReader(file.toPath())) {
+            return gson.fromJson(JsonParser.parseReader(reader), type);
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Can't read " + file, exception);
+        }
+    }
+
+    private NpcEntryImpl convert(ZNpcsModel model, ZnpcsConversations[] conversations) {
+        String type = model.getNpcType();
+
+        switch (type.toLowerCase()) {
+            case "mushroom_cow":
+                type = "mooshroom";
+                break;
+            case "snowman":
+                type = "snow_golem";
+                break;
+        }
+
+        ZNpcsLocation oldLoc = model.getLocation();
+        NpcLocation location = new NpcLocation(oldLoc.getX(), oldLoc.getY(), oldLoc.getZ(), oldLoc.getYaw(), oldLoc.getPitch());
+        UUID uuid = model.getUuid() == null ? UUID.randomUUID() : model.getUuid();
+        NpcTypeImpl npcType = typeRegistry.getByName(type);
+        if (npcType == null) throw new IllegalArgumentException("Unknown npc type " + type);
+        NpcImpl npc = new NpcImpl(uuid, propertyRegistry, configManager, packetFactory, textSerializer, oldLoc.getWorld(), npcType, location);
+        npc.getType().applyDefaultProperties(npc);
 
 
-        ArrayList<NpcEntryImpl> entries = new ArrayList<>(models.length);
-        for (ZNpcsModel model : models) {
-            String type = model.getNpcType();
+        // Convert the conversations from each NPC
+        ZNpcsConversation conversation = model.getConversation();
+        if (conversation != null) {
 
-            switch (type.toLowerCase()) {
-                case "mushroom_cow":
-                    type = "mooshroom";
-                    break;
-                case "snowman":
-                    type = "snow_golem";
-                    break;
-            }
+            // Loop through all conversations in the conversations.json file
+            for (ZnpcsConversations conv : conversations) {
 
-            ZNpcsLocation oldLoc = model.getLocation();
-            NpcLocation location = new NpcLocation(oldLoc.getX(), oldLoc.getY(), oldLoc.getZ(), oldLoc.getYaw(), oldLoc.getPitch());
-            UUID uuid = model.getUuid() == null ? UUID.randomUUID() : model.getUuid();
-            NpcImpl npc = new NpcImpl(uuid, propertyRegistry, configManager, packetFactory, textSerializer, oldLoc.getWorld(), typeRegistry.getByName(type), location);
-            npc.getType().applyDefaultProperties(npc);
+                // If the conversation name matches the conversation name in the data.json file, proceed
+                if (conv.getName().equalsIgnoreCase(conversation.getConversationName())) {
 
+                    int totalDelay = 0;
 
-            // Convert the conversations from each NPC
-            ZNpcsConversation conversation = model.getConversation();
-            if (conversation != null) {
+                    // Loop through all texts in the conversation
+                    for(ZNpcsConversationText text : conv.getTexts()) {
 
-                // Loop through all conversations in the conversations.json file
-                for (ZnpcsConversations conv : conversations) {
+                        // Add the delay in ticks to the total delay
+                        totalDelay += text.getDelay() * 20;
 
-                    // If the conversation name matches the conversation name in the data.json file, proceed
-                    if (conv.getName().equalsIgnoreCase(conversation.getConversationName())) {
+                        // Get the lines of text from the conversation
+                        String[] lines = text.getLines();
 
-                        int totalDelay = 0;
+                        // Loop through all lines of text
+                        for (String line : lines) {
 
-                        // Loop through all texts in the conversation
-                        for(ZNpcsConversationText text : conv.getTexts()) {
-
-                            // Add the delay in ticks to the total delay
-                            totalDelay += text.getDelay() * 20;
-
-                            // Get the lines of text from the conversation
-                            String[] lines = text.getLines();
-
-                            // Loop through all lines of text
-                            for (String line : lines) {
-
-                                // Create a new message action for each line of text
-                                InteractionAction action = new MessageAction(adventure, textSerializer, line, InteractionType.ANY_CLICK, 0, totalDelay);
-                                npc.addAction(action);
-                            }
+                            // Create a new message action for each line of text
+                            InteractionAction action = new MessageAction(adventure, textSerializer, line, InteractionType.ANY_CLICK, 0, totalDelay);
+                            npc.addAction(action);
                         }
                     }
                 }
             }
-
-
-            HologramImpl hologram = npc.getHologram();
-            hologram.setOffset(model.getHologramHeight());
-            Collections.reverse(model.getHologramLines());
-            for (String raw : model.getHologramLines()) {
-                Component line = textSerializer.deserialize(raw);
-                hologram.addTextLineComponent(line);
-            }
-
-            for (ZNpcsAction action : model.getClickActions()) {
-                InteractionType t = adaptClickType(action.getClickType());
-                npc.addAction(adaptAction(action.getActionType(), t, action.getAction(), action.getDelay()));
-            }
-
-            for (Map.Entry<String, String> entry : model.getNpcEquip().entrySet()) {
-                EntityPropertyImpl<ItemStack> property = propertyRegistry.getByName(entry.getKey(), ItemStack.class);
-                if (property == null) continue;
-                npc.setProperty(property, ItemSerializationUtil.itemFromB64(entry.getValue()));
-            }
-
-            if (model.getSkinName() != null) {
-                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new NameFetchingDescriptor(skinCache, model.getSkinName()));
-            }
-            else if (model.getSkin() != null && model.getSignature() != null) {
-                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new PrefetchedDescriptor(new SkinImpl(model.getSkin(), model.getSignature())));
-            }
-
-            Map<String, Object> toggleValues = model.getNpcToggleValues() == null ? model.getNpcFunctions() : model.getNpcToggleValues();
-            if (toggleValues != null) {
-                if (toggleValues.containsKey("look")) {
-                    npc.setProperty(propertyRegistry.getByName("look", LookType.class), LookType.CLOSEST_PLAYER);
-                }
-                if (toggleValues.containsKey("mirror")) {
-                    npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new MirrorDescriptor(skinCache));
-                }
-                if (toggleValues.containsKey("glow") && (boolean) toggleValues.get("glow")) {
-                    if (!model.getGlowName().isEmpty())
-                        try {
-                            npc.setProperty(propertyRegistry.getByName("glow", DyeColor.class), DyeColor.valueOf(model.getGlowName()));
-                        } catch (IllegalArgumentException e) {
-                            npc.setProperty(propertyRegistry.getByName("glow", DyeColor.class), DyeColor.WHITE);
-                        }
-                    else
-                        npc.setProperty(propertyRegistry.getByName("glow", DyeColor.class), DyeColor.WHITE);
-                }
-            }
-
-            NpcEntryImpl entry = new NpcEntryImpl(String.valueOf(model.getId()), npc);
-            entry.enableEverything();
-            entries.add(entry);
         }
-        return entries;
+
+
+        HologramImpl hologram = npc.getHologram();
+        hologram.setOffset(model.getHologramHeight());
+        List<String> hologramLines = model.getHologramLines() == null ? new ArrayList<>() : new ArrayList<>(model.getHologramLines());
+        Collections.reverse(hologramLines);
+        for (String raw : hologramLines) {
+            Component line = textSerializer.deserialize(raw);
+            hologram.addTextLineComponent(line);
+        }
+
+        if (model.getClickActions() != null) for (ZNpcsAction action : model.getClickActions()) {
+            InteractionType t = adaptClickType(action.getClickType());
+            npc.addAction(adaptAction(action.getActionType(), t, action.getAction(), action.getDelay()));
+        }
+
+        if (model.getNpcEquip() != null) for (Map.Entry<String, String> entry : model.getNpcEquip().entrySet()) {
+            EntityPropertyImpl<?> property = propertyRegistry.getByName(entry.getKey());
+            if (property == null || entry.getValue() == null) continue;
+            try {
+                npc.setItemProperty(property, ItemSerializationUtil.itemFromB64(entry.getValue()));
+            } catch (RuntimeException exception) {
+                logger.log(Level.WARNING, "The " + entry.getKey() + " item of the npc with id " + model.getId() + " can't be imported", exception);
+            }
+        }
+
+        if (model.getSkinName() != null) {
+            npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new NameFetchingDescriptor(skinCache, model.getSkinName()));
+        }
+        else if (model.getSkin() != null && model.getSignature() != null) {
+            npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new PrefetchedDescriptor(new SkinImpl(model.getSkin(), model.getSignature())));
+        }
+
+        Map<String, Object> toggleValues = model.getNpcToggleValues() == null ? model.getNpcFunctions() : model.getNpcToggleValues();
+        if (toggleValues != null) {
+            if (isOn(toggleValues, "look")) {
+                npc.setProperty(propertyRegistry.getByName("look", LookType.class), LookType.CLOSEST_PLAYER);
+            }
+            if (isOn(toggleValues, "mirror")) {
+                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new MirrorDescriptor(skinCache));
+            }
+            if (isOn(toggleValues, "glow")) npc.setProperty(propertyRegistry.getByName("glow", NamedColor.class), ImportUtil.parseGlowColor(model.getGlowName()));
+        }
+
+        NpcEntryImpl entry = new NpcEntryImpl(String.valueOf(model.getId()), npc);
+        entry.enableEverything();
+        return entry;
+    }
+
+    private static boolean isOn(Map<String, Object> toggles, String name) {
+        return Boolean.parseBoolean(String.valueOf(toggles.get(name)));
     }
 
     @Override

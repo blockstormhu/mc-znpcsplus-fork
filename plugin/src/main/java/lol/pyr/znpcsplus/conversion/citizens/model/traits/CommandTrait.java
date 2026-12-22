@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.conversion.citizens.model.traits;
-
 import lol.pyr.znpcsplus.api.interaction.InteractionAction;
 import lol.pyr.znpcsplus.api.interaction.InteractionType;
 import lol.pyr.znpcsplus.conversion.citizens.model.SectionCitizensTrait;
@@ -32,7 +31,7 @@ public class CommandTrait extends SectionCitizensTrait {
                     String hand = commandSection.getString("hand", "BOTH");
                     InteractionType clickType = wrapClickType(hand);
                     boolean isPlayerCommand = commandSection.getBoolean("player", true);
-                    int cooldown = commandSection.getInt("cooldown", 0);
+                    long cooldown = commandSection.getInt("cooldown", 0) * 1000L; // Stored in seconds
                     int delay = commandSection.getInt("delay", 0);
                     if (command != null) {
                         InteractionAction action;
