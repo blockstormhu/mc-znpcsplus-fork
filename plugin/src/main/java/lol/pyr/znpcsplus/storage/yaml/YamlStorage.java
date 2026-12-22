@@ -77,6 +77,12 @@ public class YamlStorage implements NpcStorage {
                 broken.add(nameOf(file));
             }
         }
+        for (Map.Entry<String, File> source : sources.entrySet()) {
+            String name = nameOf(source.getValue());
+            if (npcs.containsKey(name)) continue;
+            logger.warning("The file " + source.getValue().getName() + " holds the npc " + source.getKey() + ". The id " + name + " can't be used until that npc was saved and reloaded.");
+            broken.add(name); // A new npc with that id would be saved over it
+        }
         misnamed.clear();
         misnamed.putAll(sources);
         unreadable = broken;
@@ -134,7 +140,8 @@ public class YamlStorage implements NpcStorage {
     @Override
     public synchronized boolean deleteNpc(NpcEntryImpl npc) {
         try {
-            Files.deleteIfExists(fileFor(npc));
+            Path file = fileFor(npc);
+            if (holds(file, npc.getId())) Files.delete(file);
             deleteMisnamed(npc);
             return true;
         } catch (IOException exception) {
@@ -148,8 +155,21 @@ public class YamlStorage implements NpcStorage {
         if (file == null) return;
         Path target = fileFor(entry);
         // Some file systems don't tell Shop.yml from shop.yml
-        if (file.exists() && !(Files.exists(target) && Files.isSameFile(file.toPath(), target))) Files.delete(file.toPath());
+        boolean same = file.exists() && Files.exists(target) && Files.isSameFile(file.toPath(), target);
+        if (!same && holds(file.toPath(), entry.getId())) Files.delete(file.toPath());
         misnamed.remove(entry.getId());
+    }
+
+    // A file can belong to another npc than its name says, so the name alone is no reason to delete it
+    private static boolean holds(Path file, String id) throws IOException {
+        if (!Files.exists(file)) return false;
+        YamlConfiguration config = new YamlConfiguration();
+        try {
+            config.load(file.toFile());
+        } catch (InvalidConfigurationException exception) {
+            return false;
+        }
+        return config.getString("id", nameOf(file.toFile())).equalsIgnoreCase(id);
     }
 
     private Path fileFor(NpcEntryImpl entry) throws IOException {

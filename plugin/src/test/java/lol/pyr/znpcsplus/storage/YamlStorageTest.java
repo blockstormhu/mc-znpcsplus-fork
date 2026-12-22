@@ -113,6 +113,36 @@ class YamlStorageTest {
     }
 
     @Test
+    void npcsInEachOthersFilesBothSurviveASave() throws IOException {
+        save("a");
+        save("b");
+        String a = read("a.yml");
+        write("a.yml", read("b.yml"));
+        write("b.yml", a);
+        assertTrue(storage.saveNpcs(load().values()));
+        assertEquals(new HashSet<>(Arrays.asList("a", "b")), load().keySet());
+        assertTrue(read("a.yml").contains("id: a"));
+
+        a = read("a.yml");
+        write("a.yml", read("b.yml"));
+        write("b.yml", a);
+        assertTrue(storage.deleteNpc(load().get("b")));
+        assertEquals(Collections.singleton("a"), load().keySet());
+    }
+
+    @Test
+    void theNameOfAFileWithAnotherNpcCantBeUsedAsAnId() throws IOException {
+        save("shop");
+        Files.move(data.resolve("shop.yml"), data.resolve("bank.yml"));
+        NpcEntryImpl shop = load().get("shop");
+        assertTrue(storage.isUnreadable("bank"));
+        assertFalse(storage.isUnreadable("shop"));
+        assertTrue(storage.saveNpcs(Collections.singletonList(shop)));
+        load();
+        assertFalse(storage.isUnreadable("bank"));
+    }
+
+    @Test
     void anIdCantLeaveTheFolder() throws IOException {
         Files.write(folder.resolve("victim.yml"), "keep: me".getBytes(StandardCharsets.UTF_8));
         NpcEntryImpl entry = server.npc("../victim");
