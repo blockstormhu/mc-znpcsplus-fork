@@ -112,7 +112,7 @@ public class CitizensImporter implements DataImporter {
         if (nameVisible) {
             npc.getHologram().addTextLineComponent(textSerializer.deserialize(name));
         }
-        String id = ImportUtil.freeId(key, taken -> npcRegistry.getById(taken) != null, usedIds);
+        String id = ImportUtil.freeId(key, taken -> npcRegistry.getById(taken) != null || npcRegistry.isUnreadable(taken), usedIds);
         NpcEntryImpl entry = new NpcEntryImpl(id, npc);
         entry.enableEverything();
         return entry;

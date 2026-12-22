@@ -38,8 +38,8 @@ One jar runs on every version from 1.8 to 26.4. Download it from the
   `skins` folder, NPC IDs can't lead out of the data folder, and rejoining doesn't reset the cooldown of an action
 - 💾 **No lost NPCs:** nothing is saved over NPCs that couldn't be loaded, a save is stored completely or not at all, and
   one broken NPC doesn't stop the others. If the storage can't be opened at startup, the plugin turns itself off
-- 📥 **Imports:** NPCs from ZNPCs, Citizens and FancyNpcs keep their cooldown, glow color and look setting, and one that
-  can't be imported doesn't stop the rest
+- 📥 **Imports:** NPCs from ZNPCs, Citizens and FancyNpcs keep the right cooldowns, those from ZNPCs and FancyNpcs also
+  their glow color, and one that can't be imported doesn't stop the rest
 - 🧵 **Stability:** fixes for errors when NPCs change while players join or click, for NPCs that ride something, and for
   failed skin downloads
 - 🔔 **Updates:** the update notice looks at the releases of this fork

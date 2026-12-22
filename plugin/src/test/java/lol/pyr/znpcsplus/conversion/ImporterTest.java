@@ -40,6 +40,7 @@ class ImporterTest {
         File file = write("data.json", "[{'id':1,'npcType':'PLAYER','location':{'world':'world','x':1,'y':2,'z':3,'yaw':0,'pitch':0},'glowName':'DARK_RED',"
                 + "'hologramLines':['&aTop','Bottom'],'npcToggleValues':{'look':false,'mirror':false,'glow':true}},"
                 + "{'id':2,'npcType':'NOT_A_MOB','location':{'world':'world'}},"
+                + "{'id':4,'npcType':'ZOMBIE','location':{'world':'world','x':'abc'}},"
                 + "{'id':3,'npcType':'ZOMBIE','location':{'world':'world'},'npcToggleValues':{'look':true}}]");
         List<NpcEntryImpl> npcs = new ArrayList<>(new ZNpcImporter(server.config, null, server.scheduler, server.packetFactory, server.text, server.types, server.properties, server.skins, file, null).importData());
         assertEquals(2, npcs.size());

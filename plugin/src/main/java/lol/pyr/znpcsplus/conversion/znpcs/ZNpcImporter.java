@@ -1,6 +1,8 @@
 package lol.pyr.znpcsplus.conversion.znpcs;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import lol.pyr.znpcsplus.api.interaction.InteractionAction;
 import lol.pyr.znpcsplus.api.interaction.InteractionType;
@@ -84,18 +86,19 @@ public class ZNpcImporter implements DataImporter {
 
     @Override
     public Collection<NpcEntryImpl> importData() {
-        ZNpcsModel[] models = read(dataFile, ZNpcsModel[].class);
+        JsonArray models = read(dataFile, JsonArray.class);
         if (models == null) return Collections.emptyList();
 
         // Only servers that used conversations have this file
         ZnpcsConversations[] conversations = conversationFile.isFile() ? read(conversationFile, ZnpcsConversations[].class) : null;
         if (conversations == null) conversations = new ZnpcsConversations[0];
 
-        List<NpcEntryImpl> entries = new ArrayList<>(models.length);
-        for (ZNpcsModel model : models) try {
-            entries.add(convert(model, conversations));
+        List<NpcEntryImpl> entries = new ArrayList<>(models.size());
+        for (JsonElement model : models) try {
+            entries.add(convert(gson.fromJson(model, ZNpcsModel.class), conversations));
         } catch (RuntimeException exception) {
-            logger.log(Level.SEVERE, "Failed to import the npc with id " + (model == null ? "?" : model.getId()), exception);
+            String id = model.isJsonObject() ? String.valueOf(model.getAsJsonObject().get("id")) : "?";
+            logger.log(Level.SEVERE, "Failed to import the npc with id " + id, exception);
         }
         return entries;
     }

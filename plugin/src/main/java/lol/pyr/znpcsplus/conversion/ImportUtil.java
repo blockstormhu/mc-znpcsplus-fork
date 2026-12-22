@@ -1,4 +1,5 @@
 package lol.pyr.znpcsplus.conversion;
+import lol.pyr.znpcsplus.npc.NpcIds;
 import lol.pyr.znpcsplus.util.NamedColor;
 
 import java.util.Locale;
@@ -37,10 +38,10 @@ public final class ImportUtil {
 
     /**
      * @param used the ids that were already given out in this import, the new one is added
-     * @return the id without folder separators, and with underscores added until it is free
+     * @return the id without characters that ids can't have, and with underscores added until it is free
      */
     public static String freeId(String id, Predicate<String> isTaken, Set<String> used) {
-        String result = id.toLowerCase().replace('/', '_').replace('\\', '_');
+        String result = NpcIds.fromText(id);
         while (isTaken.test(result) || used.contains(result)) result += "_";
         used.add(result);
         return result;

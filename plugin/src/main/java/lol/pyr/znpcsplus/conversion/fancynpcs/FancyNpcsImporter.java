@@ -139,6 +139,7 @@ public class FancyNpcsImporter implements DataImporter {
             npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new MirrorDescriptor(skinCache));
         }
         long cooldown = (long) (npcSection.getDouble("interactionCooldown", 0) * 1000); // Stored in seconds
+        if (npcSection.isConfigurationSection("actions")) logger.warning("The actions of the npc " + name + " use the format of newer FancyNpcs versions, they have to be added by hand.");
         List<String> playerCommands = npcSection.getStringList("playerCommands");
         if (!playerCommands.isEmpty()) {
             for (String command : playerCommands) {
@@ -155,7 +156,7 @@ public class FancyNpcsImporter implements DataImporter {
                 npc.addAction(new MessageAction(adventure, textSerializer, message, InteractionType.ANY_CLICK, cooldown, 0));
             }
         }
-        String id = ImportUtil.freeId(name, taken -> npcRegistry.getById(taken) != null, usedIds);
+        String id = ImportUtil.freeId(name, taken -> npcRegistry.getById(taken) != null || npcRegistry.isUnreadable(taken), usedIds);
         NpcEntryImpl entry = new NpcEntryImpl(id, npc);
         entry.enableEverything();
         return entry;
