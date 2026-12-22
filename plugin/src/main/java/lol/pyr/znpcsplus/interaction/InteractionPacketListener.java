@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.interaction;
-
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.event.PacketListener;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
@@ -7,6 +6,7 @@ import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.player.Equipment;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
+import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientAttack;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientInteractEntity;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityEquipment;
 import lol.pyr.znpcsplus.api.event.NpcInteractEvent;
@@ -19,7 +19,10 @@ import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
 import lol.pyr.znpcsplus.scheduling.TaskScheduler;
 import lol.pyr.znpcsplus.user.User;
 import lol.pyr.znpcsplus.user.UserManager;
+import lol.pyr.znpcsplus.util.NpcLocation;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 import java.util.Collections;
@@ -39,26 +42,34 @@ public class InteractionPacketListener implements PacketListener {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) return;
+        // Since 26.1 left clicks have their own packet
+        boolean attack = event.getPacketType() == PacketType.Play.Client.ATTACK;
+        if (!attack && event.getPacketType() != PacketType.Play.Client.INTERACT_ENTITY) return;
         Player player = (Player) event.getPlayer();
         if (player == null) return;
 
-        WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
+        int entityId;
+        InteractionType type;
+        if (attack) {
+            entityId = new WrapperPlayClientAttack(event).getEntityId();
+            type = InteractionType.LEFT_CLICK;
+        } else {
+            WrapperPlayClientInteractEntity packet = new WrapperPlayClientInteractEntity(event);
+            entityId = packet.getEntityId();
+            type = wrapClickType(packet.getAction());
+        }
 
-        NpcEntryImpl entry = npcRegistry.getByEntityId(packet.getEntityId());
+        NpcEntryImpl entry = npcRegistry.getByEntityId(entityId);
         if (entry == null || !entry.isProcessed()) return;
         NpcImpl npc = entry.getNpc();
+        if (!canClick(player, npc)) return;
 
-        if ((packet.getAction().equals(WrapperPlayClientInteractEntity.InteractAction.INTERACT)
-                || packet.getAction().equals(WrapperPlayClientInteractEntity.InteractAction.INTERACT_AT))
-                && npc.getType().equals(typeRegistry.getByName("allay"))) {
+        if (type == InteractionType.RIGHT_CLICK && npc.getType().equals(typeRegistry.getByName("allay"))) {
             PacketEvents.getAPI().getPlayerManager().sendPacket(player,
-                    new WrapperPlayServerEntityEquipment(packet.getEntityId(), Collections.singletonList(
+                    new WrapperPlayServerEntityEquipment(entityId, Collections.singletonList(
                             new Equipment(EquipmentSlot.MAIN_HAND, ItemStack.EMPTY))));
             player.updateInventory();
         }
-
-        InteractionType type = wrapClickType(packet.getAction());
 
         User user = userManager.get(player);
         if (!user.canInteract()) return;
@@ -72,6 +83,19 @@ public class InteractionPacketListener implements PacketListener {
             if (action.getCooldown() > 0 && !user.actionCooldownCheck(action)) continue;
             scheduler.runLaterAsync(() -> action.run(player), action.getDelay());
         }
+    }
+
+    // The client decides which entity it clicks, so an npc of another world or one that is hidden from the player (for
+    // example because of a missing permission) must be refused here
+    static boolean canClick(Player player, NpcImpl npc) {
+        if (!npc.isVisibleTo(player)) return false;
+        World world = npc.getWorld();
+        if (world == null || !world.equals(player.getWorld())) return false;
+        Location eyes = player.getEyeLocation();
+        NpcLocation location = npc.getLocation();
+        double x = eyes.getX() - location.getX(), y = eyes.getY() - location.getY(), z = eyes.getZ() - location.getZ();
+        double limit = npc.getClickRange();
+        return x * x + y * y + z * z <= limit * limit;
     }
 
     private InteractionType wrapClickType(WrapperPlayClientInteractEntity.InteractAction action) {
