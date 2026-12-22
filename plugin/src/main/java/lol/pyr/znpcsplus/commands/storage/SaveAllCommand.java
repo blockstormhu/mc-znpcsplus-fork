@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.storage;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -21,7 +20,10 @@ public class SaveAllCommand implements CommandHandler {
     @Override
     public void run(CommandContext context) throws CommandExecutionException {
         FutureUtil.exceptionPrintingRunAsync(() -> {
-            npcRegistry.save();
+            if (!npcRegistry.trySave()) {
+                context.send(Component.text("Some NPCs couldn't be saved, see the console", NamedTextColor.RED));
+                return;
+            }
             context.send(Component.text("All NPCs have been saved to storage", NamedTextColor.GREEN));
         });
     }

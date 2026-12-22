@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.action;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -20,8 +19,6 @@ public class ActionEditCommand implements CommandHandler {
     private final NpcRegistryImpl npcRegistry;
     private final ActionRegistryImpl actionRegistry;
 
-    private InteractionCommandHandler commandHandler = null;
-
     public ActionEditCommand(NpcRegistryImpl npcRegistry, ActionRegistryImpl actionRegistry) {
         this.npcRegistry = npcRegistry;
         this.actionRegistry = actionRegistry;
@@ -35,14 +32,16 @@ public class ActionEditCommand implements CommandHandler {
         if (index >= entry.getNpc().getActions().size() || index < 0) context.halt(Component.text("That npc doesn't have any action with the index " + index, NamedTextColor.RED));
         List<InteractionCommandHandler> commands = actionRegistry.getCommands();
         String sub = context.popString();
+        InteractionCommandHandler commandHandler = null;
         for (InteractionCommandHandler command : commands) if (command.getSubcommandName().equalsIgnoreCase(sub)) {
-            this.commandHandler = command;
+            commandHandler = command;
         }
-        if (this.commandHandler == null) {
+        if (commandHandler == null) {
             context.send(Component.text("Invalid action type, available action types:\n" +
                     commands.stream().map(InteractionCommandHandler::getSubcommandName).collect(Collectors.joining(", ")), NamedTextColor.RED));
+            return;
         }
-        InteractionAction newAction = this.commandHandler.parse(context);
+        InteractionAction newAction = commandHandler.parse(context);
         entry.getNpc().editAction(index, newAction);
         context.send(Component.text("Edited action with index " + index + " of Npc " + entry.getId(), NamedTextColor.GREEN));
     }

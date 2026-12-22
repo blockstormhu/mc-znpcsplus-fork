@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.hologram;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -24,13 +23,11 @@ public class HoloInfoCommand implements CommandHandler {
         context.setUsage(context.getLabel() + " holo info <id>");
         NpcEntryImpl entry = context.parse(NpcEntryImpl.class);
         HologramImpl hologram = entry.getNpc().getHologram();
-        Component component = Component.text("NPC Hologram Info of ID " + entry.getId() + ":", NamedTextColor.GREEN).appendNewline();
+        context.send(Component.text("NPC Hologram Info of ID " + entry.getId() + ":", NamedTextColor.GREEN));
         for (int i = 0; i < hologram.getLines().size(); i++) {
-            component = component.append(Component.text(i + ") ", NamedTextColor.GREEN))
-                    .append(Component.text(hologram.getLine(i), NamedTextColor.WHITE))
-                    .appendNewline();
+            context.send(Component.text(i + ") ", NamedTextColor.GREEN)
+                    .append(Component.text(hologram.getLine(i), NamedTextColor.WHITE)));
         }
-        context.send(component);
     }
 
     @Override

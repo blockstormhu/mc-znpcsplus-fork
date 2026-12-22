@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.npc;
-
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
@@ -12,6 +11,7 @@ import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
 import lol.pyr.znpcsplus.entity.PacketEntity;
 import lol.pyr.znpcsplus.hologram.HologramImpl;
+import lol.pyr.znpcsplus.interaction.ClickRange;
 import lol.pyr.znpcsplus.packets.PacketFactory;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import lol.pyr.znpcsplus.util.Viewable;
@@ -27,9 +27,12 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 public class NpcImpl extends Viewable implements Npc {
+    private static final List<String> SIZE_PROPERTIES = Arrays.asList("size", "cube_size");
+
     private final PacketFactory packetFactory;
     private String worldName;
     private PacketEntity entity;
@@ -39,12 +42,17 @@ public class NpcImpl extends Viewable implements Npc {
     private final HologramImpl hologram;
     private final UUID uuid;
 
-    private final Map<EntityPropertyImpl<?>, Object> propertyMap = new HashMap<>();
-    private final List<InteractionAction> actions = new ArrayList<>();
+    private final Map<EntityPropertyImpl<?>, Object> propertyMap = new ConcurrentHashMap<>();
+    private final List<InteractionAction> actions = new CopyOnWriteArrayList<>();
+
+    // Stored properties and actions that this server can't read, kept so that saving doesn't delete them
+    private final Map<String, String> unreadProperties = new ConcurrentHashMap<>();
+    private final List<String> unreadActions = new CopyOnWriteArrayList<>();
 
     private final Map<UUID, float[]> playerLookMap = new ConcurrentHashMap<>();
 
     private final EntityPropertyImpl<Double> attributeScaleProperty;
+    private final List<EntityPropertyImpl<Integer>> sizeProperties = new ArrayList<>();
 
     protected NpcImpl(UUID uuid, EntityPropertyRegistryImpl propertyRegistry, ConfigManager configManager, LegacyComponentSerializer textSerializer, World world, NpcTypeImpl type, NpcLocation location, PacketFactory packetFactory) {
         this(uuid, propertyRegistry, configManager, packetFactory, textSerializer, world.getName(), type, location);
@@ -59,12 +67,16 @@ public class NpcImpl extends Viewable implements Npc {
         entity = new PacketEntity(packetFactory, this, this, type.getType(), location);
         hologram = new HologramImpl(propertyRegistry, configManager, packetFactory, textSerializer, location.withY(location.getY() + type.getHologramOffset()));
         this.attributeScaleProperty = propertyRegistry.getByName("attribute_scale", Double.class);
+        for (String name : SIZE_PROPERTIES) {
+            EntityPropertyImpl<Integer> property = propertyRegistry.getByName(name, Integer.class);
+            if (property != null) sizeProperties.add(property);
+        }
     }
 
     public void setType(NpcTypeImpl type) {
         UNSAFE_hideAll();
         this.type = type;
-        entity = new PacketEntity(packetFactory, this, this, type.getType(), entity.getLocation());
+        entity = new PacketEntity(packetFactory, this, this, type.getType(), location);
         hologram.setLocation(location.withY(location.getY() + type.getHologramOffset()));
         UNSAFE_showAll();
     }
@@ -126,11 +138,12 @@ public class NpcImpl extends Viewable implements Npc {
         for (Player player : getViewers()) {
             if (getHeadYaw(player) == yaw && getHeadPitch(player) == pitch) continue;
             playerLookMap.put(player.getUniqueId(), new float[]{yaw, pitch});
+            float entityYaw = yaw;
             if (type.getType().isInstanceOf(EntityTypes.ENDER_DRAGON)) {
-                yaw += 180;
-                if (yaw > 360) yaw -= 360;
+                entityYaw += 180;
+                if (entityYaw > 360) entityYaw -= 360;
             }
-            entity.setHeadRotation(player, yaw, pitch);
+            entity.setHeadRotation(player, entityYaw, pitch);
         }
     }
 
@@ -143,6 +156,16 @@ public class NpcImpl extends Viewable implements Npc {
 
     public NpcLocation lookingAt(Player target, float yawOffset, float pitchOffset) {
         return lookingAt(target.getEyeLocation(), yawOffset, pitchOffset);
+    }
+
+    /**
+     * @return the largest distance from which a player can click this npc
+     */
+    public double getClickRange() {
+        double scale = attributeScaleProperty != null && hasProperty(attributeScaleProperty) ? getProperty(attributeScaleProperty) : 1;
+        double size = 0;
+        for (EntityPropertyImpl<Integer> property : sizeProperties) if (hasProperty(property)) size = Math.max(size, getProperty(property));
+        return ClickRange.limit(type.getHologramOffset(), scale, size, Math.abs(hologram.getOffset()) + hologram.getHeight());
     }
 
     public float getHeadYaw(Player player) {
@@ -191,6 +214,12 @@ public class NpcImpl extends Viewable implements Npc {
         hologram.hide(player);
     }
 
+    @Override
+    public void UNSAFE_removeViewer(Player player) {
+        super.UNSAFE_removeViewer(player);
+        playerLookMap.remove(player.getUniqueId());
+    }
+
     private <T> void UNSAFE_refreshProperty(EntityPropertyImpl<T> property) {
         if (!type.isAllowedProperty(property)) return;
         for (Player viewer : getViewers()) {
@@ -201,11 +230,12 @@ public class NpcImpl extends Viewable implements Npc {
 
     @SuppressWarnings("unchecked")
     public <T> T getProperty(EntityProperty<T> key) {
-        return hasProperty(key) ? (T) propertyMap.get((EntityPropertyImpl<?>) key) : key.getDefaultValue();
+        Object value = propertyMap.get((EntityPropertyImpl<?>) key);
+        return value == null ? key.getDefaultValue() : (T) value;
     }
 
     public boolean hasProperty(EntityProperty<?> key) {
-        return propertyMap.containsKey((EntityPropertyImpl<?>) key);
+        return key != null && propertyMap.containsKey((EntityPropertyImpl<?>) key);
     }
 
     @SuppressWarnings("unchecked")
@@ -232,6 +262,7 @@ public class NpcImpl extends Viewable implements Npc {
 
     public <T> void setProperty(EntityPropertyImpl<T> key, T value) {
         if (key == null) return;
+        unreadProperties.remove(key.getName());
         if (value == null || value.equals(key.getDefaultValue())) propertyMap.remove(key);
         else propertyMap.put(key, value);
         UNSAFE_refreshProperty(key);
@@ -275,12 +306,29 @@ public class NpcImpl extends Viewable implements Npc {
     @Override
     public void clearActions() {
         actions.clear();
+        unreadActions.clear();
     }
 
     @Override
     public void editAction(int index, InteractionAction action) throws IllegalArgumentException {
         if (action == null) throw new IllegalArgumentException("action can not be null");
         actions.set(index, action);
+    }
+
+    public void keepUnreadProperty(String name, String value) {
+        unreadProperties.put(name, value);
+    }
+
+    public Map<String, String> getUnreadProperties() {
+        return Collections.unmodifiableMap(unreadProperties);
+    }
+
+    public void keepUnreadAction(String action) {
+        unreadActions.add(action);
+    }
+
+    public List<String> getUnreadActions() {
+        return Collections.unmodifiableList(unreadActions);
     }
 
     @Override

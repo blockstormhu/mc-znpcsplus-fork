@@ -1,9 +1,9 @@
 package lol.pyr.znpcsplus.commands;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
 import lol.pyr.znpcsplus.npc.NpcEntryImpl;
+import lol.pyr.znpcsplus.npc.NpcIds;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
 import lol.pyr.znpcsplus.util.NpcLocation;
@@ -29,6 +29,8 @@ public class CloneCommand implements CommandHandler {
         String id = context.popString();
         if (npcRegistry.getById(id) == null) context.halt(Component.text("NPC with ID " + id + " does not exist.", NamedTextColor.RED));
         String newId = context.popString();
+        if (!NpcIds.isValid(newId)) context.halt(Component.text("An NPC ID can't contain / \\ : * ? \" < > | or start or end with a dot.", NamedTextColor.RED));
+        if (npcRegistry.isUnreadable(newId)) context.halt(Component.text("The storage has an NPC with that ID that couldn't be loaded, see the console.", NamedTextColor.RED));
         if (npcRegistry.getById(newId) != null) context.halt(Component.text("NPC with ID " + newId + " already exists.", NamedTextColor.RED));
 
         npcRegistry.clone(id, newId, player.getWorld(), new NpcLocation(player.getLocation()));

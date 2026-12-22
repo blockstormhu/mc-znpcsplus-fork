@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.storage;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -40,8 +39,9 @@ public class ImportCommand implements CommandHandler {
             }
             try {
                 Collection<NpcEntryImpl> entries = importer.importData();
-                npcRegistry.registerAll(entries);
-                context.send(Component.text(entries.size() + " npcs have been loaded from " + id, NamedTextColor.GREEN));
+                int imported = npcRegistry.registerAll(entries).size();
+                context.send(Component.text(imported + " npcs have been loaded from " + id, NamedTextColor.GREEN));
+                if (imported < entries.size()) context.send(Component.text((entries.size() - imported) + " npcs were skipped because they already exist, see the console", NamedTextColor.YELLOW));
             } catch (Exception exception) {
                 context.send(Component.text("Importing failed! Please check the console for more details.", NamedTextColor.RED));
                 exception.printStackTrace();

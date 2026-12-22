@@ -1,9 +1,9 @@
 package lol.pyr.znpcsplus.commands.hologram;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
 import lol.pyr.znpcsplus.hologram.HologramImpl;
+import lol.pyr.znpcsplus.hologram.HologramItem;
 import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import net.kyori.adventure.text.Component;
@@ -27,8 +27,12 @@ public class HoloSetCommand implements CommandHandler {
         int line = context.parse(Integer.class);
         if (line < 0 || line >= hologram.getLines().size()) context.halt(Component.text("Invalid line number!", NamedTextColor.RED));
         context.ensureArgsNotEmpty();
-        hologram.removeLine(line);
-        hologram.insertLine(line, context.dumpAllArgs());
+        String in = context.dumpAllArgs();
+        if (in.toLowerCase().startsWith("item:") && !HologramItem.ensureValidItemInput(in.substring(5))) {
+            context.halt(Component.text("The item input is invalid!", NamedTextColor.RED));
+        }
+        hologram.insertLine(line, in);
+        hologram.removeLine(line + 1);
         context.send(Component.text("NPC line set!", NamedTextColor.GREEN));
     }
 

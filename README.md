@@ -4,7 +4,7 @@
 
 **Packet-based NPCs for Spigot, Paper and Folia servers.**
 
-![Minecraft 1.8 - 26.2](https://img.shields.io/badge/Minecraft-1.8%20%E2%80%93%2026.2-62b47a)
+![Minecraft 1.8 - 26.4](https://img.shields.io/badge/Minecraft-1.8%20%E2%80%93%2026.4-62b47a)
 ![Spigot | Paper | Folia](https://img.shields.io/badge/server-Spigot%20%7C%20Paper%20%7C%20Folia-0e7490)
 ![Java 8+](https://img.shields.io/badge/Java-8%2B-orange?logo=openjdk&logoColor=white)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
@@ -19,7 +19,8 @@ ZNPCsPlus lets server admins place fake entities (players, villagers, zombies an
 can click to run commands, get messages or switch servers on a BungeeCord-style network. Everything is sent as
 packets, so the NPCs are not real entities on the server.
 
-This fork has no code changes. It mirrors upstream and is kept so BlockStorm can patch the plugin if it ever needs to.
+One jar runs on every version from 1.8 to 26.4. Download it from the
+[releases](https://github.com/BlockStormHU/mc-znpcsplus-fork/releases).
 
 ## ✨ At a glance
 
@@ -29,6 +30,23 @@ This fork has no code changes. It mirrors upstream and is kept so BlockStorm can
 - 🔒 Per-NPC visibility permission, look-at-player, knockback and many entity properties
 - 💾 YAML, SQLite or MySQL storage, with import from ZNPCs, Citizens and FancyNpcs
 - 🧩 Optional PlaceholderAPI support and a Java API for other plugins
+
+## 🔧 What this fork changes
+
+- 🆕 **New versions:** support for Minecraft 26.3 and 26.4, and left clicks work again since 26.1
+- 🔐 **Security:** a player can only click NPCs that they can see and reach, `/npc skin` can only upload pictures from the
+  `skins` folder, NPC IDs can't lead out of the data folder, and rejoining doesn't reset the cooldown of an action
+- 💾 **No lost NPCs:** nothing is saved over NPCs that couldn't be loaded, a save is stored completely or not at all, and
+  one broken NPC doesn't stop the others. If the storage can't be opened at startup, the plugin turns itself off
+- 📥 **Imports:** NPCs from ZNPCs, Citizens and FancyNpcs keep the right cooldowns, those from ZNPCs and FancyNpcs also
+  their glow color, and one that can't be imported doesn't stop the rest
+- 🧵 **Stability:** fixes for errors when NPCs change while players join or click, for NPCs that ride something, and for
+  failed skin downloads
+- 🔔 **Updates:** the update notice looks at the releases of this fork
+- ⚙️ **Build:** unit tests, CI on every commit, a release workflow and Dependabot
+
+The full difference from upstream:
+[Pyrbu/ZNPCsPlus `2.X` compared with this fork](https://github.com/Pyrbu/ZNPCsPlus/compare/2.X...BlockStormHU:mc-znpcsplus-fork:2.X).
 
 ## 📖 Documentation
 

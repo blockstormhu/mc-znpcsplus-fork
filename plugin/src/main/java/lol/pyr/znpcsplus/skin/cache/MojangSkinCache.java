@@ -1,9 +1,9 @@
 package lol.pyr.znpcsplus.skin.cache;
-
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import lol.pyr.znpcsplus.config.ConfigManager;
 import lol.pyr.znpcsplus.reflection.Reflections;
+import lol.pyr.znpcsplus.skin.SkinFiles;
 import lol.pyr.znpcsplus.skin.SkinImpl;
 import lol.pyr.znpcsplus.util.FutureUtil;
 import org.bukkit.Bukkit;
@@ -14,9 +14,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
@@ -38,22 +39,21 @@ public class MojangSkinCache {
 
     public void cleanCache() {
         for (Map.Entry<String, SkinImpl> entry : cache.entrySet()) if (entry.getValue().isExpired()) cache.remove(entry.getKey());
-        for (Map.Entry<String, CachedId> entry : idCache.entrySet()) if (entry.getValue().isExpired()) cache.remove(entry.getKey());
+        for (Map.Entry<String, CachedId> entry : idCache.entrySet()) if (entry.getValue().isExpired()) idCache.remove(entry.getKey());
     }
 
     public CompletableFuture<SkinImpl> fetchByName(String name) {
         Player player = Bukkit.getPlayerExact(name);
         if (player != null && player.isOnline()) return CompletableFuture.completedFuture(getFromPlayer(player));
 
-        if (idCache.containsKey(name.toLowerCase())) return fetchByUUID(idCache.get(name.toLowerCase()).getId());
+        CachedId cachedId = idCache.get(name.toLowerCase());
+        if (cachedId != null && !cachedId.isExpired()) return fetchByUUID(cachedId.getId());
 
         return FutureUtil.exceptionPrintingSupplyAsync(() -> {
-            URL url = parseUrl("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name);
+            URL url = parseUrl("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + encode(name));
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setReadTimeout(10000);
-                connection.setConnectTimeout(15000);
+                connection = open(url);
                 connection.setRequestMethod("GET");
                 try (Reader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                     JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
@@ -80,15 +80,11 @@ public class MojangSkinCache {
         Player player = Bukkit.getPlayerExact(name);
         if (player != null && player.isOnline()) return CompletableFuture.completedFuture(getFromPlayer(player));
 
-        if (idCache.containsKey(name.toLowerCase())) return fetchByUUID(idCache.get(name.toLowerCase()).getId());
-
         return FutureUtil.exceptionPrintingSupplyAsync(() -> {
-            URL url = parseUrl("https://api.ashcon.app/mojang/v2/user/" + name);
+            URL url = parseUrl("https://api.ashcon.app/mojang/v2/user/" + encode(name));
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setReadTimeout(10000);
-                connection.setConnectTimeout(15000);
+                connection = open(url);
                 connection.setRequestMethod("GET");
                 try (Reader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                     JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
@@ -119,19 +115,17 @@ public class MojangSkinCache {
             URL apiUrl = parseUrl("https://api.mineskin.org/generate/url");
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) apiUrl.openConnection();
-                connection.setReadTimeout(10000);
-                connection.setConnectTimeout(15000);
+                connection = open(apiUrl);
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("accept", "application/json");
                 connection.setRequestProperty("Content-Type", "application/json");
                 connection.setDoOutput(true);
-                OutputStream outStream = connection.getOutputStream();
-                DataOutputStream out = new DataOutputStream(outStream);
-                out.writeBytes("{\"variant\":\"" + variant + "\",\"url\":\"" + url.toString() + "\"}");
-                out.flush();
-                out.close();
-                outStream.close();
+                JsonObject request = new JsonObject();
+                request.addProperty("variant", variant);
+                request.addProperty("url", url.toString());
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(request.toString().getBytes(StandardCharsets.UTF_8));
+                }
 
                 try (Reader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                     JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
@@ -153,9 +147,11 @@ public class MojangSkinCache {
         });
     }
 
-    public CompletableFuture<SkinImpl> fetchFromFile(String path) throws FileNotFoundException {
-        File file = new File(skinsFolder, path);
-        if (!file.exists()) throw new FileNotFoundException("File not found: " + path);
+    /**
+     * Uploads a picture from the skins folder to mineskin.org, see {@link SkinFiles} for what is accepted.
+     */
+    public CompletableFuture<SkinImpl> fetchFromFile(String path) throws IOException {
+        byte[] picture = SkinFiles.read(skinsFolder.toPath(), path);
         return FutureUtil.exceptionPrintingSupplyAsync(() -> {
             URL apiUrl = parseUrl("https://api.mineskin.org/generate/upload");
             HttpURLConnection connection = null;
@@ -163,10 +159,8 @@ public class MojangSkinCache {
                 String boundary = "*****";
                 String CRLF = "\r\n";
 
-                connection = (HttpURLConnection) apiUrl.openConnection();
+                connection = open(apiUrl);
                 connection.setRequestMethod("POST");
-                connection.setReadTimeout(10000);
-                connection.setConnectTimeout(15000);
                 connection.setUseCaches(false);
                 connection.setRequestProperty("Cache-Control", "no-cache");
                 connection.setRequestProperty("Content-Type", "multipart/form-data;boundary=" + boundary);
@@ -175,10 +169,10 @@ public class MojangSkinCache {
                 OutputStream outputStream = connection.getOutputStream();
                 DataOutputStream out = new DataOutputStream(outputStream);
                 out.writeBytes("--" + boundary + CRLF);
-                out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"" + file.getName() + "\"" + CRLF);
+                out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"skin.png\"" + CRLF);
                 out.writeBytes("Content-Type: image/png" + CRLF);
                 out.writeBytes(CRLF);
-                out.write(Files.readAllBytes(file.toPath()));
+                out.write(picture);
                 out.writeBytes(CRLF);
                 out.writeBytes("--" + boundary + "--" + CRLF);
                 out.flush();
@@ -225,7 +219,7 @@ public class MojangSkinCache {
     }
 
     public CompletableFuture<SkinImpl> fetchByUUID(String uuid) {
-        Player player = Bukkit.getPlayer(uuid);
+        Player player = Bukkit.getPlayer(parseUuid(uuid));
         if (player != null && player.isOnline()) return CompletableFuture.completedFuture(getFromPlayer(player));
 
         if (cache.containsKey(uuid)) {
@@ -237,9 +231,7 @@ public class MojangSkinCache {
             URL url = parseUrl("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid + "?unsigned=false");
             HttpURLConnection connection = null;
             try {
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setReadTimeout(10000);
-                connection.setConnectTimeout(15000);
+                connection = open(url);
                 connection.setRequestMethod("GET");
                 try (Reader reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                     JsonObject obj = JsonParser.parseReader(reader).getAsJsonObject();
@@ -269,6 +261,28 @@ public class MojangSkinCache {
         } catch (IllegalAccessException | InvocationTargetException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private static HttpURLConnection open(URL url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setReadTimeout(10000);
+        connection.setConnectTimeout(15000);
+        // mineskin.org refuses the default one of java
+        connection.setRequestProperty("User-Agent", "ZNPCsPlus");
+        return connection;
+    }
+
+    private static String encode(String name) {
+        try {
+            return URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+        } catch (UnsupportedEncodingException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    // The api sends uuids without dashes
+    private static UUID parseUuid(String uuid) {
+        return UUID.fromString(uuid.contains("-") ? uuid : uuid.replaceFirst("(.{8})(.{4})(.{4})(.{4})(.{12})", "$1-$2-$3-$4-$5"));
     }
 
     private static URL parseUrl(String url) {

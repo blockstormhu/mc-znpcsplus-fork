@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.storage;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -14,15 +13,12 @@ import lol.pyr.znpcsplus.packets.PacketFactory;
 import lol.pyr.znpcsplus.serialization.NpcSerializerRegistryImpl;
 import lol.pyr.znpcsplus.storage.NpcStorage;
 import lol.pyr.znpcsplus.storage.NpcStorageType;
+import lol.pyr.znpcsplus.storage.StorageException;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.*;
 import java.util.stream.Collectors;
 
 public class MigrateCommand implements CommandHandler {
@@ -57,108 +53,71 @@ public class MigrateCommand implements CommandHandler {
         context.setUsage(context.getLabel() + " storage migrate <from> <to> [force]");
         NpcStorageType from = context.parse(NpcStorageType.class);
         NpcStorageType to = context.parse(NpcStorageType.class);
-        boolean force = context.argSize() > 2 && context.parse(Boolean.class);
-        if (from.equals(to)) {
-            context.halt(Component.text("The storage types must be different.", NamedTextColor.RED));
-            return;
-        }
-        NpcStorage fromStorage;
-        if (currentStorageType == from) {
-            fromStorage = currentStorage;
-        } else {
-            fromStorage = from.create(configManager, plugin, packetFactory, actionRegistry, typeRegistry, propertyRegistry, textSerializer, serializerRegistry);
-            if (fromStorage == null) {
-                context.halt(Component.text("Failed to initialize the source storage. Please check the console for more information.", NamedTextColor.RED));
-                return;
+        boolean force = context.argSize() > 0 && context.parse(Boolean.class);
+        if (from.equals(to)) context.halt(Component.text("The storage types must be different.", NamedTextColor.RED));
+        // One of the two is usually in use, and what was changed since the last auto-save isn't stored yet
+        if (!npcRegistry.trySave()) context.halt(Component.text("The current NPCs couldn't be saved, see the console. Nothing was migrated.", NamedTextColor.RED));
+
+        NpcStorage fromStorage = open(from, context);
+        try {
+            NpcStorage toStorage = open(to, context);
+            try {
+                migrate(context, from, fromStorage, to, toStorage, force);
+            } finally {
+                if (toStorage != currentStorage) toStorage.close();
             }
+        } finally {
+            if (fromStorage != currentStorage) fromStorage.close();
         }
+    }
+
+    private NpcStorage open(NpcStorageType type, CommandContext context) throws CommandExecutionException {
+        if (type == currentStorageType) return currentStorage;
+        try {
+            return type.create(configManager, plugin, packetFactory, actionRegistry, typeRegistry, propertyRegistry, textSerializer, serializerRegistry);
+        } catch (StorageException exception) {
+            exception.printStackTrace();
+            context.halt(Component.text("The " + type.name() + " storage can't be opened, see the console.", NamedTextColor.RED));
+            throw exception;
+        }
+    }
+
+    private void migrate(CommandContext context, NpcStorageType from, NpcStorage fromStorage, NpcStorageType to, NpcStorage toStorage, boolean force) throws CommandExecutionException {
         Collection<NpcEntryImpl> entries;
+        Set<String> existing = new HashSet<>();
         try {
             entries = fromStorage.loadNpcs();
-        } catch (Exception e) {
-            context.halt(Component.text("Failed to load NPCs from the source storage.", NamedTextColor.RED));
+            for (NpcEntryImpl entry : toStorage.loadNpcs()) existing.add(entry.getId());
+        } catch (StorageException exception) {
+            exception.printStackTrace();
+            context.halt(Component.text("The NPCs can't be read, see the console. Nothing was migrated.", NamedTextColor.RED));
             return;
         }
-        if (entries.isEmpty()) {
+        List<NpcEntryImpl> toSave = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        for (NpcEntryImpl entry : entries) {
+            // An npc that couldn't be read must not be overwritten, not even with force
+            if (toStorage.isUnreadable(entry.getId()) || (!force && existing.contains(entry.getId()))) skipped.add(entry.getId());
+            else toSave.add(entry);
+        }
+        if (toSave.isEmpty()) {
             context.send(Component.text("No NPCs to migrate.", NamedTextColor.YELLOW));
-            return;
-        }
-        NpcStorage toStorage;
-        if (currentStorageType == to) {
-            toStorage = currentStorage;
+        } else if (!toStorage.saveNpcs(toSave)) {
+            context.send(Component.text("Some NPCs couldn't be saved to " + to.name() + ", see the console.", NamedTextColor.RED));
         } else {
-            toStorage = to.create(configManager, plugin, packetFactory, actionRegistry, typeRegistry, propertyRegistry, textSerializer, serializerRegistry);
-            if (toStorage == null) {
-                context.halt(Component.text("Failed to initialize the destination storage. Please check the console for more information.", NamedTextColor.RED));
-                return;
-            }
-        }
-
-        Collection<NpcEntryImpl> existingEntries;
-        try {
-            existingEntries = toStorage.loadNpcs();
-        } catch (Exception e) {
-            context.halt(Component.text("Failed to load NPCs from the destination storage.", NamedTextColor.RED));
-            return;
-        }
-        if (existingEntries.isEmpty()) {
-            toStorage.saveNpcs(entries);
-            context.send(Component.text("Migrated " + entries.size() + " NPCs from the source storage (", NamedTextColor.GREEN)
+            context.send(Component.text("Migrated " + toSave.size() + " NPCs from ", NamedTextColor.GREEN)
                     .append(Component.text(from.name(), NamedTextColor.GOLD))
-                    .append(Component.text(") to the destination storage (", NamedTextColor.GREEN))
+                    .append(Component.text(" to ", NamedTextColor.GREEN))
                     .append(Component.text(to.name(), NamedTextColor.GOLD))
-                    .append(Component.text(").", NamedTextColor.GREEN)));
-            if (currentStorageType == to) {
-                npcRegistry.reload();
-            } else {
-                toStorage.close();
-            }
-            return;
+                    .append(Component.text(".", NamedTextColor.GREEN)));
         }
-        if (!force) {
-            Collection<NpcEntryImpl> toSave = entries.stream().filter(e -> existingEntries.stream().noneMatch(e2 -> e2.getId().equals(e.getId()))).collect(Collectors.toList());
-            Collection<NpcEntryImpl> idExists = entries.stream().filter(e -> existingEntries.stream().anyMatch(e2 -> e2.getId().equals(e.getId()))).collect(Collectors.toList());
-            if (toSave.isEmpty()) {
-                context.send(Component.text("No NPCs to migrate.", NamedTextColor.YELLOW));
-                if (currentStorageType != to) {
-                    toStorage.close();
-                }
-            } else {
-                toStorage.saveNpcs(toSave);
-                context.send(Component.text("Migrated " + toSave.size() + " NPCs from the source storage (", NamedTextColor.GREEN)
-                        .append(Component.text(from.name(), NamedTextColor.GOLD))
-                        .append(Component.text(") to the destination storage (", NamedTextColor.GREEN))
-                        .append(Component.text(to.name(), NamedTextColor.GOLD))
-                        .append(Component.text(").", NamedTextColor.GREEN)));
-                if (currentStorageType == to) {
-                    npcRegistry.reload();
-                } else {
-                    toStorage.close();
-                }
-            }
-            if (!idExists.isEmpty()) {
-                AtomicReference<Component> component = new AtomicReference<>(Component.text("The following NPCs were not migrated because their IDs already exist in the destination storage:").color(NamedTextColor.YELLOW));
-                idExists.forEach(e -> {
-                    component.set(component.get().append(Component.newline()).append(Component.text(e.getId(), NamedTextColor.RED)));
-                });
-                component.set(component.get().append(Component.newline())
-                        .append(Component.text("Use the ", NamedTextColor.YELLOW))
-                        .append(Component.text("force", NamedTextColor.GOLD))
-                        .append(Component.text(" argument to overwrite them.", NamedTextColor.YELLOW)));
-                context.send(component.get());
-            }
-        } else {
-            toStorage.saveNpcs(entries);
-            context.send(Component.text("Force migrated " + entries.size() + " NPCs from the source storage (", NamedTextColor.GREEN)
-                    .append(Component.text(from.name(), NamedTextColor.GOLD))
-                    .append(Component.text(") to the destination storage (", NamedTextColor.GREEN))
-                    .append(Component.text(to.name(), NamedTextColor.GOLD))
-                    .append(Component.text(").", NamedTextColor.GREEN)));
-            if (currentStorageType == to) {
-                npcRegistry.reload();
-            } else {
-                toStorage.close();
-            }
+        if (toStorage == currentStorage && !toSave.isEmpty()) npcRegistry.reload();
+        if (!skipped.isEmpty()) {
+            context.send(Component.text("These NPCs were not migrated because the destination already has their IDs:", NamedTextColor.YELLOW));
+            for (String id : skipped) context.send(Component.text(id, NamedTextColor.RED));
+            if (!force) context.send(Component.text("Add ", NamedTextColor.YELLOW)
+                    .append(Component.text("true", NamedTextColor.GOLD))
+                    .append(Component.text(" to the command to overwrite them.", NamedTextColor.YELLOW)));
         }
     }
 

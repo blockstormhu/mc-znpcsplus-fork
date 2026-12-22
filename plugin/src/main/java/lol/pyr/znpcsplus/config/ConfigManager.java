@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.config;
-
 import space.arim.dazzleconf.ConfigurationFactory;
 import space.arim.dazzleconf.ConfigurationOptions;
 import space.arim.dazzleconf.error.ConfigFormatSyntaxException;
@@ -26,7 +25,7 @@ public class ConfigManager {
     public ConfigManager(File pluginFolder) {
         configHelper = createHelper(MainConfig.class, new File(pluginFolder, "config.yaml"));
         messagesHelper = createHelper(MessageConfig.class, new File(pluginFolder, "messages.yaml"), new ComponentSerializer());
-        reload();
+        if (!reload()) throw new IllegalStateException("The configuration can't be read, see the error above");
     }
 
     private static <T> ConfigurationHelper<T> createHelper(Class<T> configClass, File file, ValueSerialiser<?>... serialisers) {
@@ -37,10 +36,15 @@ public class ConfigManager {
         return new ConfigurationHelper<>(file.getParentFile().toPath(), file.getName(), configFactory);
     }
 
-    public void reload() {
+    /**
+     * @return false if a file can't be read, the old values stay in that case
+     */
+    public boolean reload() {
         try {
-            config = configHelper.reloadConfigData();
+            MainConfig newConfig = configHelper.reloadConfigData();
             messages = messagesHelper.reloadConfigData();
+            config = newConfig;
+            return true;
         } catch (IOException e) {
             logger.severe("Couldn't open config file!");
             e.printStackTrace();
@@ -51,6 +55,7 @@ public class ConfigManager {
             logger.severe("Invalid config value!");
             e.printStackTrace();
         }
+        return false;
     }
 
     public MainConfig getConfig() {

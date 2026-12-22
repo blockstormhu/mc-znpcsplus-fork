@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. v2.1.0-bs.1 (upstream version plus our build number; -rc.1 makes a pre-release)'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  # runs the build tools, so it only gets a token that can read
+  build:
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      TAG_NAME: ${{ inputs.version }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check the version, the branch and that the release is new
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-bs\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Versions look like v2.1.0-bs.1 (upstream version, -bs.<our build>), or v2.1.0-bs.1-rc.1 for a pre-release. Got '$TAG_NAME'."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+            echo "::error::Releases are cut from $DEFAULT_BRANCH. Pick it under 'Use workflow from'."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_NAME" > /dev/null 2>&1; then
+            echo "::error::Tag $TAG_NAME already exists. Releases are immutable, so pick the next version."
+            exit 1
+          fi
+          echo "PLUGIN_VERSION=${TAG_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build this version
+        env:
+          GIT_COMMIT: ${{ github.sha }}
+        run: |
+          ./gradlew --no-daemon build "-PpluginVersion=$PLUGIN_VERSION"
+          test -s "plugin/build/libs/ZNPCsPlus-$PLUGIN_VERSION.jar"
+
+          cd plugin/build/libs
+          sha256sum "ZNPCsPlus-$PLUGIN_VERSION.jar" > SHA256SUMS
+
+      - name: Hand the jar to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            plugin/build/libs/ZNPCsPlus-*.jar
+            plugin/build/libs/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    env:
+      TAG_NAME: ${{ inputs.version }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Get the jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - name: Publish the release with the jar and checksums
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check SHA256SUMS
+          # the build job can't see drafts, only a token that can write does
+          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+            echo "::error::A release or draft called $TAG_NAME already exists. A failed run leaves a draft: delete it and run again."
+            exit 1
+          fi
+          if [[ "$TAG_NAME" == *-rc.* ]]; then PRERELEASE=true; fi
+          gh release create "$TAG_NAME" --draft --target "$GITHUB_SHA" --title "$TAG_NAME" --generate-notes ${PRERELEASE:+--prerelease}
+          gh release upload "$TAG_NAME" "ZNPCsPlus-${TAG_NAME#v}.jar" SHA256SUMS
+          gh release edit "$TAG_NAME" --draft=false

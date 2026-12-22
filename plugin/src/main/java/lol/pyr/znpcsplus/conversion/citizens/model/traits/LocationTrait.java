@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.conversion.citizens.model.traits;
-
 import lol.pyr.znpcsplus.conversion.citizens.model.SectionCitizensTrait;
 import lol.pyr.znpcsplus.npc.NpcImpl;
 import lol.pyr.znpcsplus.util.NpcLocation;
@@ -16,8 +15,8 @@ public class LocationTrait extends SectionCitizensTrait {
         double x = Double.parseDouble(section.getString("x"));
         double y = Double.parseDouble(section.getString("y"));
         double z = Double.parseDouble(section.getString("z"));
-        float yaw = Float.parseFloat(section.getString("yaw"));
-        float pitch = Float.parseFloat(section.getString("pitch"));
+        float yaw = Float.parseFloat(section.getString("yaw", "0"));
+        float pitch = Float.parseFloat(section.getString("pitch", "0"));
         NpcLocation location = new NpcLocation(x, y, z, yaw, pitch);
         npc.setLocation(location);
         return npc;

@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.util;
-
 import org.bukkit.entity.Player;
 
 import java.lang.ref.Reference;
@@ -26,6 +25,7 @@ public abstract class Viewable {
 
     private final static ExecutorService visibilityExecutor = Executors.newSingleThreadExecutor();
     private final Set<Player> viewers = ConcurrentHashMap.newKeySet();
+    private boolean tracked = true; // Only used on the visibility thread
 
     public Viewable() {
         all.add(new WeakReference<>(this));
@@ -38,6 +38,7 @@ public abstract class Viewable {
             synchronized (all) {
                 all.removeIf(reference -> reference.get() == null || reference.get() == this);
             }
+            tracked = false;
         });
     }
 
@@ -62,8 +63,17 @@ public abstract class Viewable {
                 future.complete(null);
                 return;
             }
+            if (!tracked) { // Shown again after delete(), for example in another world
+                all.add(new WeakReference<>(this));
+                tracked = true;
+            }
             viewers.add(player);
-            UNSAFE_show(player).thenRun(() -> future.complete(null));
+            try {
+                UNSAFE_show(player).thenRun(() -> future.complete(null));
+            } catch (RuntimeException exception) {
+                future.completeExceptionally(exception);
+                throw exception;
+            }
         });
         return future;
     }

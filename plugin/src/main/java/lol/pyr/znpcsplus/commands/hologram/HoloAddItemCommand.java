@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.hologram;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -8,6 +7,7 @@ import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.Collections;
@@ -25,7 +25,7 @@ public class HoloAddItemCommand implements CommandHandler {
         context.setUsage(context.getLabel() + " holo additem <id>");
         Player player = context.ensureSenderIsPlayer();
         org.bukkit.inventory.ItemStack itemStack = player.getInventory().getItemInHand();
-        if (itemStack == null) context.halt(Component.text("You must be holding an item!", NamedTextColor.RED));
+        if (itemStack == null || itemStack.getType() == Material.AIR) context.halt(Component.text("You must be holding an item!", NamedTextColor.RED));
         HologramImpl hologram = context.parse(NpcEntryImpl.class).getNpc().getHologram();
         hologram.addItemLineStack(itemStack);
         context.send(Component.text("NPC item line added!", NamedTextColor.GREEN));

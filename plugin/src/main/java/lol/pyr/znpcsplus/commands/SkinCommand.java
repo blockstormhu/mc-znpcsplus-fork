@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands;
-
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
@@ -11,14 +10,15 @@ import lol.pyr.znpcsplus.npc.NpcImpl;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
 import lol.pyr.znpcsplus.skin.cache.MojangSkinCache;
-import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.MirrorDescriptor;
+import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.PrefetchedDescriptor;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.Arrays;
@@ -55,7 +55,7 @@ public class SkinCommand implements CommandHandler {
             String name = context.dumpAllArgs();
             context.send(Component.text("Fetching skin \"" + name + "\"...", NamedTextColor.GREEN));
             PrefetchedDescriptor.forPlayer(skinCache, name).thenAccept(skin -> {
-                if (skin.getSkin() == null) {
+                if (skin == null || skin.getSkin() == null) {
                     context.send(Component.text("Failed to fetch skin, are you sure the player name is valid?", NamedTextColor.RED));
                     return;
                 }
@@ -80,9 +80,10 @@ public class SkinCommand implements CommandHandler {
             String urlString = context.dumpAllArgs();
             try {
                 URL url = new URL(urlString);
+                if (!url.getProtocol().equals("http") && !url.getProtocol().equals("https")) throw new MalformedURLException();
                 context.send(Component.text("Fetching skin from url \"" + urlString + "\"...", NamedTextColor.GREEN));
                 PrefetchedDescriptor.fromUrl(skinCache, url , variant).thenAccept(skin -> {
-                    if (skin.getSkin() == null) {
+                    if (skin == null || skin.getSkin() == null) {
                         context.send(Component.text("Failed to fetch skin, are you sure the url is valid?", NamedTextColor.RED));
                         return;
                     }
@@ -98,28 +99,24 @@ public class SkinCommand implements CommandHandler {
             context.ensureArgsNotEmpty();
             String path = context.dumpAllArgs();
             context.send(Component.text("Fetching skin from file \"" + path + "\"...", NamedTextColor.GREEN));
-            PrefetchedDescriptor.fromFile(skinCache, path).exceptionally(e -> {
-                if (e instanceof FileNotFoundException || e.getCause() instanceof FileNotFoundException) {
-                    context.send(Component.text("A file at the specified path could not be found!", NamedTextColor.RED));
-                } else {
-                    context.send(Component.text("An error occurred while fetching the skin from file! Check the console for more details.", NamedTextColor.RED));
-                    //noinspection CallToPrintStackTrace
-                    e.printStackTrace();
-                }
-                return null;
-            }).thenAccept(skin -> {
-                if (skin == null) return;
-                if (skin.getSkin() == null) {
-                    context.send(Component.text("Failed to fetch skin, are you sure the file path is valid?", NamedTextColor.RED));
-                    return;
-                }
-                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), skin);
-                npc.respawn();
-                context.send(Component.text("The NPC's skin has been set.", NamedTextColor.GREEN));
-            });
+            try {
+                PrefetchedDescriptor.fromFile(skinCache, path).thenAccept(skin -> {
+                    if (skin == null || skin.getSkin() == null) {
+                        context.send(Component.text("Failed to fetch skin, see the console for more details", NamedTextColor.RED));
+                        return;
+                    }
+                    npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), skin);
+                    npc.respawn();
+                    context.send(Component.text("The NPC's skin has been set.", NamedTextColor.GREEN));
+                });
+            } catch (FileNotFoundException e) {
+                context.send(Component.text("There is no such file in the skins folder!", NamedTextColor.RED));
+            } catch (IOException e) {
+                context.send(Component.text("Only png pictures up to 1 MB from the skins folder can be used as a skin!", NamedTextColor.RED));
+            }
             return;
         }
-        context.send(Component.text("Unknown skin type! Please use one of the following: mirror, static, dynamic, url"));
+        context.send(Component.text("Unknown skin type! Please use one of the following: mirror, static, dynamic, url, file"));
     }
 
     @Override
@@ -134,7 +131,7 @@ public class SkinCommand implements CommandHandler {
             if (skinCache.getSkinsFolder().exists()) {
                 File[] files = skinCache.getSkinsFolder().listFiles();
                 if (files != null) {
-                    return Arrays.stream(files).map(File::getName).collect(Collectors.toList());
+                    return Arrays.stream(files).map(File::getName).filter(name -> name.toLowerCase().endsWith(".png")).collect(Collectors.toList());
                 }
             }
         }

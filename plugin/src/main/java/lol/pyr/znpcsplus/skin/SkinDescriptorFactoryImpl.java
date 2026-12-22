@@ -1,13 +1,13 @@
 package lol.pyr.znpcsplus.skin;
-
 import lol.pyr.znpcsplus.api.skin.SkinDescriptor;
 import lol.pyr.znpcsplus.api.skin.SkinDescriptorFactory;
 import lol.pyr.znpcsplus.skin.cache.MojangSkinCache;
-import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.MirrorDescriptor;
+import lol.pyr.znpcsplus.skin.descriptor.NameFetchingDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.PrefetchedDescriptor;
 import lol.pyr.znpcsplus.skin.descriptor.UUIDFetchingDescriptor;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.UUID;
@@ -19,6 +19,11 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
     public SkinDescriptorFactoryImpl(MojangSkinCache skinCache) {
         this.skinCache = skinCache;
         mirrorDescriptor = new MirrorDescriptor(skinCache);
+    }
+
+    // A skin that couldn't be downloaded can't be shown or saved
+    private static SkinDescriptor orNull(PrefetchedDescriptor descriptor) {
+        return descriptor == null || descriptor.getSkin() == null ? null : descriptor;
     }
 
     @Override
@@ -38,7 +43,7 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
 
     @Override
     public SkinDescriptor createStaticDescriptor(String playerName) {
-        return PrefetchedDescriptor.forPlayer(skinCache, playerName).join();
+        return orNull(PrefetchedDescriptor.forPlayer(skinCache, playerName).join());
     }
 
     @Override
@@ -57,11 +62,16 @@ public class SkinDescriptorFactoryImpl implements SkinDescriptorFactory {
 
     @Override
     public SkinDescriptor createUrlDescriptor(URL url, String variant) {
-        return PrefetchedDescriptor.fromUrl(skinCache, url, variant).join();
+        return orNull(PrefetchedDescriptor.fromUrl(skinCache, url, variant).join());
     }
 
     @Override
     public SkinDescriptor createFileDescriptor(String path) {
-        return PrefetchedDescriptor.fromFile(skinCache, path).join();
+        try {
+            return orNull(PrefetchedDescriptor.fromFile(skinCache, path).join());
+        } catch (IOException e) {
+            e.printStackTrace();
+            return null;
+        }
     }
 }

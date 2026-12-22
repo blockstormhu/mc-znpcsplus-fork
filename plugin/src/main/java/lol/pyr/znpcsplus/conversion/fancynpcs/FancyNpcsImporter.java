@@ -1,10 +1,9 @@
 package lol.pyr.znpcsplus.conversion.fancynpcs;
-
-import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import lol.pyr.znpcsplus.api.interaction.InteractionType;
 import lol.pyr.znpcsplus.api.skin.SkinDescriptor;
 import lol.pyr.znpcsplus.config.ConfigManager;
 import lol.pyr.znpcsplus.conversion.DataImporter;
+import lol.pyr.znpcsplus.conversion.ImportUtil;
 import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
 import lol.pyr.znpcsplus.interaction.consolecommand.ConsoleCommandAction;
@@ -29,8 +28,15 @@ import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.util.*;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class FancyNpcsImporter implements DataImporter {
+    private final static Logger logger = Logger.getLogger("ZNPCsPlus FancyNpcs Importer");
+
     private final ConfigManager configManager;
     private final BukkitAudiences adventure;
     private final TaskScheduler scheduler;
@@ -65,96 +71,95 @@ public class FancyNpcsImporter implements DataImporter {
         if (npcsSection == null) {
             return Collections.emptyList();
         }
-        ArrayList<NpcEntryImpl> entries = new ArrayList<>();
-        npcsSection.getKeys(false).forEach(key -> {
+        List<NpcEntryImpl> entries = new ArrayList<>();
+        Set<String> usedIds = new HashSet<>();
+        for (String key : npcsSection.getKeys(false)) {
             ConfigurationSection npcSection = npcsSection.getConfigurationSection(key);
-            if (npcSection == null) {
-                return;
+            if (npcSection == null) continue;
+            try {
+                entries.add(convert(key, npcSection, usedIds));
+            } catch (RuntimeException exception) {
+                logger.log(Level.SEVERE, "Failed to import the npc " + key, exception);
             }
-            String name = npcSection.getString("name", "FancyNPC");
-            UUID uuid = UUID.fromString(key);
-            String world = npcSection.getString("location.world");
-            if (world == null) {
-                world = Bukkit.getWorlds().get(0).getName();
-            }
-            NpcLocation location = new NpcLocation(
-                    npcSection.getDouble("location.x"),
-                    npcSection.getDouble("location.y"),
-                    npcSection.getDouble("location.z"),
-                    (float) npcSection.getDouble("location.yaw"),
-                    (float) npcSection.getDouble("location.pitch")
-            );
-            String typeString = npcSection.getString("type");
-            NpcTypeImpl type = typeRegistry.getByName(typeString);
-            if (type == null) {
-                type = typeRegistry.getByName("player");
-            }
-            NpcImpl npc = new NpcImpl(uuid, propertyRegistry, configManager, packetFactory, textSerializer, world, type, location);
-            npc.getType().applyDefaultProperties(npc);
-
-            npc.getHologram().addTextLineComponent(textSerializer.deserialize(name));
-            boolean glowing = npcSection.getBoolean("glowing", false);
-            if (glowing) {
-                NamedColor color;
-                try {
-                    color = NamedColor.valueOf(npcSection.getString("glowingColor", "white"));
-                } catch (IllegalArgumentException ignored) {
-                    color = NamedColor.WHITE;
-                }
-                EntityPropertyImpl<NamedColor> property = propertyRegistry.getByName("glow", NamedColor.class);
-                npc.setProperty(property, color);
-            }
-            if (npcSection.getBoolean("turnToPlayer", false)) {
-                EntityPropertyImpl<LookType> property = propertyRegistry.getByName("look", LookType.class);
-                npc.setProperty(property, LookType.CLOSEST_PLAYER);
-            }
-            if (npcSection.isConfigurationSection("skin")) {
-                ConfigurationSection skinSection = npcSection.getConfigurationSection("skin");
-                String texture = skinSection.getString("value");
-                String signature = skinSection.getString("signature");
-                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new PrefetchedDescriptor(new SkinImpl(texture, signature)));
-            }
-            if (npcSection.isConfigurationSection("equipment")) {
-                ConfigurationSection equipmentSection = npcSection.getConfigurationSection("equipment");
-                for (String slot : equipmentSection.getKeys(false)) {
-                    ItemStack item = equipmentSection.getItemStack(slot);
-                    if (item != null) {
-                        npc.setProperty(propertyRegistry.getByName(getEquipmentPropertyName(slot),
-                                com.github.retrooper.packetevents.protocol.item.ItemStack.class), SpigotConversionUtil.fromBukkitItemStack(item));
-                    }
-                }
-            }
-            if (npcSection.getBoolean("mirrorSkin")) {
-                npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new MirrorDescriptor(skinCache));
-            }
-            List<String> playerCommands = npcSection.getStringList("playerCommands");
-            if (!playerCommands.isEmpty()) {
-                long cooldown = npcSection.getLong("interactionCooldown", 0);
-                for (String command : playerCommands) {
-                    npc.addAction(new PlayerCommandAction(scheduler, command, InteractionType.ANY_CLICK, cooldown, 0));
-                }
-            }
-            String serverCommand = npcSection.getString("serverCommand");
-            if (serverCommand != null) {
-                long cooldown = npcSection.getLong("interactionCooldown", 0);
-                npc.addAction(new ConsoleCommandAction(scheduler, serverCommand, InteractionType.ANY_CLICK, cooldown, 0));
-            }
-            List<String> messages = npcSection.getStringList("messages");
-            if (!messages.isEmpty()) {
-                long cooldown = npcSection.getLong("interactionCooldown", 0);
-                for (String message : messages) {
-                    npc.addAction(new MessageAction(adventure, textSerializer, message, InteractionType.ANY_CLICK, cooldown, 0));
-                }
-            }
-            String id = npcSection.getString("name");
-            while (npcRegistry.getById(id) != null) {
-                id += "_";
-            }
-            NpcEntryImpl entry = new NpcEntryImpl(id, npc);
-            entry.enableEverything();
-            entries.add(entry);
-        });
+        }
         return entries;
+    }
+
+    private NpcEntryImpl convert(String key, ConfigurationSection npcSection, Set<String> usedIds) {
+        String name = npcSection.getString("name", "FancyNPC");
+        UUID uuid = UUID.fromString(key);
+        String world = npcSection.getString("location.world");
+        if (world == null) {
+            world = Bukkit.getWorlds().get(0).getName();
+        }
+        NpcLocation location = new NpcLocation(
+                npcSection.getDouble("location.x"),
+                npcSection.getDouble("location.y"),
+                npcSection.getDouble("location.z"),
+                (float) npcSection.getDouble("location.yaw"),
+                (float) npcSection.getDouble("location.pitch")
+        );
+        String typeString = npcSection.getString("type", "player");
+        NpcTypeImpl type = typeRegistry.getByName(typeString);
+        if (type == null) {
+            type = typeRegistry.getByName("player");
+        }
+        NpcImpl npc = new NpcImpl(uuid, propertyRegistry, configManager, packetFactory, textSerializer, world, type, location);
+        npc.getType().applyDefaultProperties(npc);
+
+        npc.getHologram().addTextLineComponent(textSerializer.deserialize(name));
+        boolean glowing = npcSection.getBoolean("glowing", false);
+        if (glowing) {
+            NamedColor color = ImportUtil.parseGlowColor(npcSection.getString("glowingColor"));
+            EntityPropertyImpl<NamedColor> property = propertyRegistry.getByName("glow", NamedColor.class);
+            npc.setProperty(property, color);
+        }
+        if (npcSection.getBoolean("turnToPlayer", false)) {
+            EntityPropertyImpl<LookType> property = propertyRegistry.getByName("look", LookType.class);
+            npc.setProperty(property, LookType.CLOSEST_PLAYER);
+        }
+        if (npcSection.isConfigurationSection("skin")) {
+            ConfigurationSection skinSection = npcSection.getConfigurationSection("skin");
+            String texture = skinSection.getString("value");
+            String signature = skinSection.getString("signature");
+            // Newer versions only store the name or url of the skin
+            if (texture != null && signature != null) npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new PrefetchedDescriptor(new SkinImpl(texture, signature)));
+        }
+        if (npcSection.isConfigurationSection("equipment")) {
+            ConfigurationSection equipmentSection = npcSection.getConfigurationSection("equipment");
+            for (String slot : equipmentSection.getKeys(false)) {
+                ItemStack item = equipmentSection.getItemStack(slot);
+                String property = getEquipmentPropertyName(slot);
+                if (item != null && property != null) {
+                    npc.setItemProperty(propertyRegistry.getByName(property), item);
+                }
+            }
+        }
+        if (npcSection.getBoolean("mirrorSkin") || npcSection.getBoolean("skin.mirrorSkin")) {
+            npc.setProperty(propertyRegistry.getByName("skin", SkinDescriptor.class), new MirrorDescriptor(skinCache));
+        }
+        long cooldown = (long) (npcSection.getDouble("interactionCooldown", 0) * 1000); // Stored in seconds
+        if (npcSection.isConfigurationSection("actions")) logger.warning("The actions of the npc " + name + " use the format of newer FancyNpcs versions, they have to be added by hand.");
+        List<String> playerCommands = npcSection.getStringList("playerCommands");
+        if (!playerCommands.isEmpty()) {
+            for (String command : playerCommands) {
+                npc.addAction(new PlayerCommandAction(scheduler, command, InteractionType.ANY_CLICK, cooldown, 0));
+            }
+        }
+        String serverCommand = npcSection.getString("serverCommand");
+        if (serverCommand != null) {
+            npc.addAction(new ConsoleCommandAction(scheduler, serverCommand, InteractionType.ANY_CLICK, cooldown, 0));
+        }
+        List<String> messages = npcSection.getStringList("messages");
+        if (!messages.isEmpty()) {
+            for (String message : messages) {
+                npc.addAction(new MessageAction(adventure, textSerializer, message, InteractionType.ANY_CLICK, cooldown, 0));
+            }
+        }
+        String id = ImportUtil.freeId(name, taken -> npcRegistry.getById(taken) != null || npcRegistry.isUnreadable(taken), usedIds);
+        NpcEntryImpl entry = new NpcEntryImpl(id, npc);
+        entry.enableEverything();
+        return entry;
     }
 
     private String getEquipmentPropertyName(String slot) {

@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.skin.descriptor;
-
 import com.github.retrooper.packetevents.protocol.player.TextureProperty;
 import lol.pyr.znpcsplus.api.skin.SkinDescriptor;
 import lol.pyr.znpcsplus.skin.BaseSkinDescriptor;
@@ -8,7 +7,7 @@ import lol.pyr.znpcsplus.skin.cache.MojangSkinCache;
 import lol.pyr.znpcsplus.util.FutureUtil;
 import org.bukkit.entity.Player;
 
-import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.net.URL;
 import java.util.concurrent.CompletableFuture;
 
@@ -27,14 +26,11 @@ public class PrefetchedDescriptor implements BaseSkinDescriptor, SkinDescriptor 
         return FutureUtil.exceptionPrintingSupplyAsync(() -> new PrefetchedDescriptor(cache.fetchByUrl(url, variant).join()));
     }
 
-    public static CompletableFuture<PrefetchedDescriptor> fromFile(MojangSkinCache cache, String path) {
-        return FutureUtil.exceptionPrintingSupplyAsync(() -> {
-            try {
-                return new PrefetchedDescriptor(cache.fetchFromFile(path).join());
-            } catch (FileNotFoundException e) {
-                throw new RuntimeException(e);
-            }
-        });
+    /**
+     * @throws IOException if the file can't be used as a skin
+     */
+    public static CompletableFuture<PrefetchedDescriptor> fromFile(MojangSkinCache cache, String path) throws IOException {
+        return cache.fetchFromFile(path).thenApply(PrefetchedDescriptor::new);
     }
 
     @Override

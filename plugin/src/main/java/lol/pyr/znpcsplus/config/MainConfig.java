@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.config;
-
 import lol.pyr.znpcsplus.storage.NpcStorageType;
 import space.arim.dazzleconf.annote.ConfComments;
 import space.arim.dazzleconf.annote.ConfKey;
@@ -52,7 +51,7 @@ public interface MainConfig {
     int autoSaveInterval();
 
     default boolean autoSaveEnabled() {
-        return autoSaveInterval() != -1;
+        return autoSaveInterval() > 0;
     }
 
     @ConfKey("look-property-distance")

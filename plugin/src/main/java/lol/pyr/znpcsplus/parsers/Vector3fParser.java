@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.parsers;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.parse.ParserType;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -15,13 +14,9 @@ public class Vector3fParser extends ParserType<Vector3f> {
 
     @Override
     public Vector3f parse(Deque<String> deque) throws CommandExecutionException {
-        try {
-            return new Vector3f(
-                    Float.parseFloat(deque.pop()),
-                    Float.parseFloat(deque.pop()),
-                    Float.parseFloat(deque.pop()));
-        } catch (NumberFormatException e) {
-            throw new CommandExecutionException();
-        }
+        return new Vector3f(
+                Numbers.parseFloat(deque.pop()),
+                Numbers.parseFloat(deque.pop()),
+                Numbers.parseFloat(deque.pop()));
     }
 }

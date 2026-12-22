@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands.hologram;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -8,6 +7,7 @@ import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.Collections;
@@ -29,9 +29,9 @@ public class HoloSetItemCommand implements CommandHandler {
         if (line < 0 || line >= hologram.getLines().size()) context.halt(Component.text("Invalid line number!", NamedTextColor.RED));
         Player player = context.ensureSenderIsPlayer();
         org.bukkit.inventory.ItemStack itemStack = player.getInventory().getItemInHand();
-        if (itemStack == null) context.halt(Component.text("You must be holding an item!", NamedTextColor.RED));
-        hologram.removeLine(line);
+        if (itemStack == null || itemStack.getType() == Material.AIR) context.halt(Component.text("You must be holding an item!", NamedTextColor.RED));
         hologram.insertItemLineStack(line, itemStack);
+        hologram.removeLine(line + 1);
         context.send(Component.text("NPC item line set!", NamedTextColor.GREEN));
     }
 

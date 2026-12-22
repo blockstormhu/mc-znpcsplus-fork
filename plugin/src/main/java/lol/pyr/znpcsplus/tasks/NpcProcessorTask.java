@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.tasks;
-
 import lol.pyr.znpcsplus.api.event.NpcDespawnEvent;
 import lol.pyr.znpcsplus.api.event.NpcSpawnEvent;
 import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
@@ -13,12 +12,21 @@ import lol.pyr.znpcsplus.util.LookType;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import org.bukkit.Bukkit;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.NumberConversions;
 import org.bukkit.util.Vector;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 public class NpcProcessorTask extends BukkitRunnable {
+    private final static Logger logger = Logger.getLogger("ZNPCsPlus Npc Processor");
+
+    private final Set<String> failed = ConcurrentHashMap.newKeySet();
     private final NpcRegistryImpl npcRegistry;
     private final EntityPropertyRegistryImpl propertyRegistry;
     private final UserManager userManager;
@@ -64,6 +72,15 @@ public class NpcProcessorTask extends BukkitRunnable {
     }
 
     public void run() {
+        for (NpcEntryImpl entry : npcRegistry.getProcessable()) try {
+            process(entry);
+        } catch (RuntimeException exception) {
+            // One broken npc must not make the others disappear, and this runs too often to log it every time
+            if (failed.add(entry.getId())) logger.log(Level.SEVERE, "Failed to process npc with id " + entry.getId(), exception);
+        }
+    }
+
+    private void process(NpcEntryImpl entry) {
         double viewDistance;
         double lookDistance;
         boolean lookReturn;
@@ -79,101 +96,101 @@ public class NpcProcessorTask extends BukkitRunnable {
         Sound playerKnockbackSoundName = null;
         float playerKnockbackSoundVolume = 0;
         float playerKnockbackSoundPitch = 0;
-        for (NpcEntryImpl entry : npcRegistry.getProcessable()) {
-            NpcImpl npc = entry.getNpc();
-            if (!npc.isEnabled()) continue;
+        NpcImpl npc = entry.getNpc();
+        if (!npc.isEnabled()) return;
+        World world = npc.getWorld();
+        NpcLocation location = npc.getLocation();
 
-            double closestDist = Double.MAX_VALUE;
-            Player closest = null;
-            LookType lookType = npc.getProperty(lookProperty);
-            boolean perPlayerLook = lookType.equals(LookType.PER_PLAYER);
-            viewDistance = NumberConversions.square(npc.getProperty(viewDistanceProperty));
-            lookDistance =  NumberConversions.square(npc.getProperty(lookDistanceProperty));
-            lookReturn = npc.getProperty(lookReturnProperty);
-            permissionRequired = npc.getProperty(permissionRequiredProperty);
-            if(permissionRequired){
-                permissionRequiredPerm = npc.getProperty(permissionNodeProperty);
+        double closestDist = Double.MAX_VALUE;
+        Player closest = null;
+        LookType lookType = npc.getProperty(lookProperty);
+        boolean perPlayerLook = lookType.equals(LookType.PER_PLAYER);
+        viewDistance = NumberConversions.square(npc.getProperty(viewDistanceProperty));
+        lookDistance =  NumberConversions.square(npc.getProperty(lookDistanceProperty));
+        lookReturn = npc.getProperty(lookReturnProperty);
+        permissionRequired = npc.getProperty(permissionRequiredProperty);
+        if(permissionRequired){
+            permissionRequiredPerm = npc.getProperty(permissionNodeProperty);
+        }
+        playerKnockback = npc.getProperty(playerKnockbackProperty);
+        if (playerKnockback) {
+            playerKnockbackExemptPermission = npc.getProperty(playerKnockbackExemptPermissionProperty);
+            playerKnockbackDistance = NumberConversions.square(npc.getProperty(playerKnockbackDistanceProperty));
+            playerKnockbackVertical = npc.getProperty(playerKnockbackVerticalProperty);
+            playerKnockbackHorizontal = npc.getProperty(playerKnockbackHorizontalProperty);
+            playerKnockbackCooldown = npc.getProperty(playerKnockbackCooldownProperty);
+            playerKnockbackSound = npc.getProperty(playerKnockbackSoundProperty);
+            playerKnockbackSoundName = npc.getProperty(playerKnockbackSoundNameProperty);
+            playerKnockbackSoundVolume = npc.getProperty(playerKnockbackSoundVolumeProperty);
+            playerKnockbackSoundPitch = npc.getProperty(playerKnockbackSoundPitchProperty);
+        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!player.getWorld().equals(world)) {
+                if (npc.isVisibleTo(player)) npc.hide(player);
+                continue;
             }
-            playerKnockback = npc.getProperty(playerKnockbackProperty);
-            if (playerKnockback) {
-                playerKnockbackExemptPermission = npc.getProperty(playerKnockbackExemptPermissionProperty);
-                playerKnockbackDistance = NumberConversions.square(npc.getProperty(playerKnockbackDistanceProperty));
-                playerKnockbackVertical = npc.getProperty(playerKnockbackVerticalProperty);
-                playerKnockbackHorizontal = npc.getProperty(playerKnockbackHorizontalProperty);
-                playerKnockbackCooldown = npc.getProperty(playerKnockbackCooldownProperty);
-                playerKnockbackSound = npc.getProperty(playerKnockbackSoundProperty);
-                playerKnockbackSoundName = npc.getProperty(playerKnockbackSoundNameProperty);
-                playerKnockbackSoundVolume = npc.getProperty(playerKnockbackSoundVolumeProperty);
-                playerKnockbackSoundPitch = npc.getProperty(playerKnockbackSoundPitchProperty);
+            if (permissionRequired && !player.hasPermission(permissionRequiredPerm != null ? permissionRequiredPerm : "znpcsplus.npc." + entry.getId())) {
+                if (npc.isVisibleTo(player)) npc.hide(player);
+                continue;
             }
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                if (!player.getWorld().equals(npc.getWorld())) {
-                    if (npc.isVisibleTo(player)) npc.hide(player);
-                    continue;
-                }
-                if (permissionRequired && !player.hasPermission(permissionRequiredPerm != null ? permissionRequiredPerm : "znpcsplus.npc." + entry.getId())) {
-                    if (npc.isVisibleTo(player)) npc.hide(player);
-                    continue;
-                }
-                double distance = player.getLocation().distanceSquared(npc.getBukkitLocation());
+            double distance = player.getLocation().distanceSquared(location.toBukkitLocation(world));
 
-                // visibility
-                boolean inRange = distance <= viewDistance;
-                if (!inRange && npc.isVisibleTo(player)) {
-                    NpcDespawnEvent event = new NpcDespawnEvent(player, entry);
+            // visibility
+            boolean inRange = distance <= viewDistance;
+            if (!inRange && npc.isVisibleTo(player)) {
+                NpcDespawnEvent event = new NpcDespawnEvent(player, entry);
+                Bukkit.getPluginManager().callEvent(event);
+                if (!event.isCancelled()) npc.hide(player);
+            }
+            if (inRange) {
+                if (!npc.isVisibleTo(player)) {
+                    NpcSpawnEvent event = new NpcSpawnEvent(player, entry);
                     Bukkit.getPluginManager().callEvent(event);
-                    if (!event.isCancelled()) npc.hide(player);
+                    if (event.isCancelled()) continue;
+                    npc.show(player);
                 }
-                if (inRange) {
-                    if (!npc.isVisibleTo(player)) {
-                        NpcSpawnEvent event = new NpcSpawnEvent(player, entry);
-                        Bukkit.getPluginManager().callEvent(event);
-                        if (event.isCancelled()) continue;
-                        npc.show(player);
+                if (perPlayerLook) {
+                    if (lookDistance >= distance) {
+                        NpcLocation expected = npc.lookingAt(player);
+                        npc.setHeadRotation(player, expected.getYaw(), expected.getPitch());
+                    } else if (lookReturn) {
+                        npc.setHeadRotation(player, npc.getLocation().getYaw(), npc.getLocation().getPitch());
                     }
-                    if (perPlayerLook) {
-                        if (lookDistance >= distance) {
-                            NpcLocation expected = npc.lookingAt(player);
-                            npc.setHeadRotation(player, expected.getYaw(), expected.getPitch());
-                        } else if (lookReturn) {
-                            npc.setHeadRotation(player, npc.getLocation().getYaw(), npc.getLocation().getPitch());
-                        }
-                    } else {
-                        if (distance < closestDist) {
-                            closestDist = distance;
-                            closest = player;
-                        }
+                } else {
+                    if (distance < closestDist) {
+                        closestDist = distance;
+                        closest = player;
                     }
+                }
 
-                    // player knockback
-                    User user = userManager.get(player.getUniqueId());
-                    if (playerKnockbackExemptPermission == null || !player.hasPermission(playerKnockbackExemptPermission)) {
-                        if (playerKnockback && distance <= playerKnockbackDistance && user.canKnockback(playerKnockbackCooldown)) {
-                            double x = npc.getLocation().getX() - player.getLocation().getX();
-                            double z = npc.getLocation().getZ() - player.getLocation().getZ();
-                            double angle = Math.atan2(z, x);
-                            double knockbackX = -Math.cos(angle) * playerKnockbackHorizontal;
-                            double knockbackZ = -Math.sin(angle) * playerKnockbackHorizontal;
-                            player.setVelocity(player.getVelocity().add(new Vector(knockbackX, playerKnockbackVertical, knockbackZ)));
-                            if (playerKnockbackSound)
-                                player.playSound(player.getLocation(), playerKnockbackSoundName, playerKnockbackSoundVolume, playerKnockbackSoundPitch);
-                        }
+                // player knockback
+                User user = userManager.get(player.getUniqueId());
+                if (playerKnockbackExemptPermission == null || !player.hasPermission(playerKnockbackExemptPermission)) {
+                    if (playerKnockback && distance <= playerKnockbackDistance && user.canKnockback(playerKnockbackCooldown)) {
+                        double x = npc.getLocation().getX() - player.getLocation().getX();
+                        double z = npc.getLocation().getZ() - player.getLocation().getZ();
+                        double angle = Math.atan2(z, x);
+                        double knockbackX = -Math.cos(angle) * playerKnockbackHorizontal;
+                        double knockbackZ = -Math.sin(angle) * playerKnockbackHorizontal;
+                        player.setVelocity(player.getVelocity().add(new Vector(knockbackX, playerKnockbackVertical, knockbackZ)));
+                        if (playerKnockbackSound)
+                            player.playSound(player.getLocation(), playerKnockbackSoundName, playerKnockbackSoundVolume, playerKnockbackSoundPitch);
                     }
                 }
             }
-            // look property
-            if (!perPlayerLook) {
-                if (lookType.equals(LookType.CLOSEST_PLAYER)) {
-                    if (closest != null && lookDistance >= closestDist) {
-                        NpcLocation expected = npc.lookingAt(closest);
-                        if (!expected.equals(npc.getLocation()))
-                            npc.setHeadRotation(expected.getYaw(), expected.getPitch());
-                    } else if (lookReturn) {
-                        npc.setHeadRotation(npc.getLocation().getYaw(), npc.getLocation().getPitch());
-                    }
-                } else if (lookType.equals(LookType.FIXED)) {
+        }
+        // look property
+        if (!perPlayerLook) {
+            if (lookType.equals(LookType.CLOSEST_PLAYER)) {
+                if (closest != null && lookDistance >= closestDist) {
+                    NpcLocation expected = npc.lookingAt(closest);
+                    if (!expected.equals(npc.getLocation()))
+                        npc.setHeadRotation(expected.getYaw(), expected.getPitch());
+                } else if (lookReturn) {
                     npc.setHeadRotation(npc.getLocation().getYaw(), npc.getLocation().getPitch());
                 }
+            } else if (lookType.equals(LookType.FIXED)) {
+                npc.setHeadRotation(npc.getLocation().getYaw(), npc.getLocation().getPitch());
             }
         }
     }
