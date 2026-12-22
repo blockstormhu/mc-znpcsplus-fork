@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.updater;
-
 import lol.pyr.znpcsplus.ZNpcsPlus;
 import lol.pyr.znpcsplus.scheduling.TaskScheduler;
 import net.kyori.adventure.platform.bukkit.BukkitAudiences;
@@ -31,7 +30,7 @@ public class UpdateNotificationListener implements Listener {
             if (!event.getPlayer().isOnline()) return;
             adventure.player(event.getPlayer())
                     .sendMessage(Component.text(plugin.getDescription().getName() + " v" + updateChecker.getLatestVersion() + " is available now!", NamedTextColor.GOLD).appendNewline()
-                            .append(Component.text("Click this message to open the Spigot page (CLICK)", NamedTextColor.YELLOW)).clickEvent(ClickEvent.openUrl(UpdateChecker.DOWNLOAD_LINK)));
+                            .append(Component.text("Click this message to open the download page (CLICK)", NamedTextColor.YELLOW)).clickEvent(ClickEvent.openUrl(UpdateChecker.DOWNLOAD_LINK)));
         }, 100L);
     }
 }
