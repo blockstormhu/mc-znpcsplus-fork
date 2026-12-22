@@ -1,35 +1,23 @@
 package lol.pyr.znpcsplus.serialization;
-
-import lol.pyr.znpcsplus.api.entity.EntityProperty;
 import lol.pyr.znpcsplus.api.npc.NpcEntry;
 import lol.pyr.znpcsplus.api.serialization.NpcSerializer;
 import lol.pyr.znpcsplus.config.ConfigManager;
-import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
-import lol.pyr.znpcsplus.entity.PropertySerializer;
 import lol.pyr.znpcsplus.hologram.HologramImpl;
 import lol.pyr.znpcsplus.interaction.ActionRegistryImpl;
 import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcImpl;
+import lol.pyr.znpcsplus.npc.NpcTypeImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
 import lol.pyr.znpcsplus.packets.PacketFactory;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
-import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 public class YamlSerializer implements NpcSerializer<YamlConfiguration> {
-    private final static Logger logger = Logger.getLogger("YamlSerializer");
-
     private final PacketFactory packetFactory;
     private final ConfigManager configManager;
     private final ActionRegistryImpl actionRegistry;
@@ -61,70 +49,41 @@ public class YamlSerializer implements NpcSerializer<YamlConfiguration> {
         config.set("location", serializeLocation(npc.getLocation()));
         config.set("type", npc.getType().getName());
 
-        for (EntityProperty<?> property : npc.getAllProperties()) try {
-            PropertySerializer<?> serializer = propertyRegistry.getSerializer(((EntityPropertyImpl<?>) property).getType());
-            if (serializer == null) {
-                Bukkit.getLogger().log(Level.WARNING, "Unknown serializer for property '" + property.getName() + "' for npc '" + entry.getId() + "'. skipping ...");
-                continue;
-            }
-            config.set("properties." + property.getName(), serializer.UNSAFE_serialize(npc.getProperty(property)));
-        } catch (Exception exception) {
-            logger.severe("Failed to serialize property " + property.getName() + " for npc with id " + entry.getId());
-            exception.printStackTrace();
-        }
+        NpcFields.writeProperties(propertyRegistry, npc, entry.getId()).forEach((name, value) -> config.set("properties." + name, value));
 
         HologramImpl hologram = npc.getHologram();
         if (hologram.getOffset() != 0.0) config.set("hologram.offset", hologram.getOffset());
         if (hologram.getRefreshDelay() != -1) config.set("hologram.refresh-delay", hologram.getRefreshDelay());
-        List<String> lines = new ArrayList<>(npc.getHologram().getLines().size());
-        for (int i = 0; i < hologram.getLines().size(); i++) {
-            lines.add(hologram.getLine(i));
-        }
-        config.set("hologram.lines", lines);
-        config.set("actions", npc.getActions().stream()
-                .map(actionRegistry::serialize)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList()));
+        config.set("hologram.lines", hologram.serializeLines());
+        config.set("actions", NpcFields.writeActions(actionRegistry, npc));
 
         return config;
     }
 
     @Override
     public NpcEntry deserialize(YamlConfiguration config) {
+        String id = config.getString("id");
         UUID uuid = config.contains("uuid") ? UUID.fromString(config.getString("uuid")) : UUID.randomUUID();
+        NpcTypeImpl type = typeRegistry.getByName(String.valueOf(config.getString("type")));
+        if (type == null) throw new IllegalArgumentException("Unknown npc type " + config.getString("type"));
+        if (!config.isString("world")) throw new IllegalArgumentException("The npc has no world");
+        if (!config.isConfigurationSection("location")) throw new IllegalArgumentException("The npc has no location");
         NpcImpl npc = new NpcImpl(uuid, propertyRegistry, configManager, packetFactory, textSerializer, config.getString("world"),
-                typeRegistry.getByName(config.getString("type")), deserializeLocation(config.getConfigurationSection("location")));
+                type, deserializeLocation(config.getConfigurationSection("location")));
 
         if (config.isBoolean("enabled")) npc.setEnabled(config.getBoolean("enabled"));
 
         ConfigurationSection properties = config.getConfigurationSection("properties");
         if (properties != null) {
-            for (String key : properties.getKeys(false)) {
-                EntityPropertyImpl<?> property = propertyRegistry.getByName(key);
-                if (property == null) {
-                    Bukkit.getLogger().log(Level.WARNING, "Unknown property '" + key + "' for npc '" + config.getString("id") + "'. skipping ...");
-                    continue;
-                }
-                PropertySerializer<?> serializer = propertyRegistry.getSerializer(property.getType());
-                if (serializer == null) {
-                    Bukkit.getLogger().log(Level.WARNING, "Unknown serializer for property '" + key + "' for npc '" + config.getString("id") + "'. skipping ...");
-                    continue;
-                }
-                Object value = serializer.deserialize(properties.getString(key));
-                if (value == null) {
-                    Bukkit.getLogger().log(Level.WARNING, "Failed to deserialize property '" + key + "' for npc '" + config.getString("id") + "'. Resetting to default ...");
-                    value = property.getDefaultValue();
-                }
-                npc.UNSAFE_setProperty(property, value);
-            }
+            for (String key : properties.getKeys(false)) NpcFields.readProperty(propertyRegistry, npc, id, key, properties.getString(key));
         }
         HologramImpl hologram = npc.getHologram();
         hologram.setOffset(config.getDouble("hologram.offset", 0.0));
         hologram.setRefreshDelay(config.getLong("hologram.refresh-delay", -1));
         for (String line : config.getStringList("hologram.lines")) hologram.addLine(line);
-        for (String s : config.getStringList("actions")) npc.addAction(actionRegistry.deserialize(s));
+        for (String s : config.getStringList("actions")) NpcFields.readAction(actionRegistry, npc, id, s);
 
-        NpcEntryImpl entry = new NpcEntryImpl(config.getString("id"), npc);
+        NpcEntryImpl entry = new NpcEntryImpl(id, npc);
         entry.setProcessed(config.getBoolean("is-processed"));
         entry.setAllowCommandModification(config.getBoolean("allow-commands"));
         entry.setSave(config.getBoolean("save", true));

@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.api.npc;
-
 import lol.pyr.znpcsplus.util.NpcLocation;
 import org.bukkit.World;
 
@@ -42,6 +41,7 @@ public interface NpcRegistry {
      * @param type The {@link NpcType} of the NPC entry
      * @param location The {@link NpcLocation} of the NPC entry
      * @return The entry of the newly created npc
+     * @throws IllegalArgumentException if the ID is already used
      */
     NpcEntry create(String id, World world, NpcType type, NpcLocation location);
 
@@ -75,11 +75,13 @@ public interface NpcRegistry {
      * Register an NPC to this registry
      * NpcEntry instances can be obtained through the NpcSerializer classes
      * @param entry The npc to be registered
+     * @throws IllegalArgumentException if the ID is already used
      */
     void register(NpcEntry entry);
 
     /**
      * Reload all saveable npcs from storage
+     * @throws RuntimeException if the storage can't be read, the current npcs stay as they are then
      */
     void reload();
 

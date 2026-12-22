@@ -1,9 +1,9 @@
 package lol.pyr.znpcsplus.commands.storage;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
+import lol.pyr.znpcsplus.storage.StorageException;
 import lol.pyr.znpcsplus.util.FutureUtil;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,7 +21,13 @@ public class LoadAllCommand implements CommandHandler {
     @Override
     public void run(CommandContext context) throws CommandExecutionException {
         FutureUtil.exceptionPrintingRunAsync(() -> {
-            npcRegistry.reload();
+            try {
+                npcRegistry.reload();
+            } catch (StorageException exception) {
+                exception.printStackTrace();
+                context.send(Component.text("The NPCs couldn't be loaded, see the console. Nothing was changed.", NamedTextColor.RED));
+                return;
+            }
             context.send(Component.text("All NPCs have been re-loaded from storage", NamedTextColor.GREEN));
         });
     }
