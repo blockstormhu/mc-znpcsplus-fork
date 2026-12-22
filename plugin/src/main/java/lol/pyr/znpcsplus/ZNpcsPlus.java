@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus;
-
 import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.PacketEventsAPI;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
@@ -9,8 +8,6 @@ import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandManager;
 import lol.pyr.director.adventure.command.MultiCommand;
 import lol.pyr.director.adventure.parse.primitive.BooleanParser;
-import lol.pyr.director.adventure.parse.primitive.DoubleParser;
-import lol.pyr.director.adventure.parse.primitive.FloatParser;
 import lol.pyr.director.adventure.parse.primitive.IntegerParser;
 import lol.pyr.director.common.message.Message;
 import lol.pyr.znpcsplus.api.NpcApiProvider;
@@ -41,7 +38,9 @@ import lol.pyr.znpcsplus.scheduling.TaskScheduler;
 import lol.pyr.znpcsplus.serialization.NpcSerializerRegistryImpl;
 import lol.pyr.znpcsplus.skin.cache.MojangSkinCache;
 import lol.pyr.znpcsplus.skin.cache.SkinCacheCleanTask;
+import lol.pyr.znpcsplus.storage.NpcStorage;
 import lol.pyr.znpcsplus.storage.NpcStorageType;
+import lol.pyr.znpcsplus.storage.StorageException;
 import lol.pyr.znpcsplus.tasks.HologramRefreshTask;
 import lol.pyr.znpcsplus.tasks.NpcProcessorTask;
 import lol.pyr.znpcsplus.tasks.ViewableCleanupListener;
@@ -68,6 +67,7 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
+import java.util.logging.Level;
 
 public class ZNpcsPlus {
     private final LegacyComponentSerializer textSerializer = LegacyComponentSerializer.builder()
@@ -82,6 +82,7 @@ public class ZNpcsPlus {
     private final ConfigManager configManager;
     private final MojangSkinCache skinCache;
     private final EntityPropertyRegistryImpl propertyRegistry;
+    private boolean apiRegistered = false;
 
     public ZNpcsPlus(ZNpcsPlusBootstrap bootstrap) {
         this.bootstrap = bootstrap;
@@ -135,8 +136,14 @@ public class ZNpcsPlus {
         ActionFactoryImpl actionFactory = new ActionFactoryImpl(scheduler, adventure, textSerializer, bungeeConnector);
         NpcTypeRegistryImpl typeRegistry = new NpcTypeRegistryImpl();
         NpcSerializerRegistryImpl serializerRegistry = new NpcSerializerRegistryImpl(packetFactory, configManager, actionRegistry, typeRegistry, propertyRegistry, textSerializer);
-        NpcRegistryImpl npcRegistry = new NpcRegistryImpl(configManager, this, packetFactory, actionRegistry,
-                scheduler, typeRegistry, propertyRegistry, serializerRegistry, textSerializer);
+        NpcStorage storage;
+        try {
+            storage = configManager.getConfig().storageType().create(configManager, this, packetFactory, actionRegistry, typeRegistry, propertyRegistry, textSerializer, serializerRegistry);
+        } catch (StorageException exception) {
+            disableBecause(exception);
+            return;
+        }
+        NpcRegistryImpl npcRegistry = new NpcRegistryImpl(configManager, storage, packetFactory, scheduler, propertyRegistry, textSerializer);
         shutdownTasks.add(npcRegistry::unload);
 
         UserManager userManager = new UserManager();
@@ -164,17 +171,23 @@ public class ZNpcsPlus {
         log(ChatColor.WHITE + " * Starting tasks...");
         if (configManager.getConfig().checkForUpdates()) {
             UpdateChecker updateChecker = new UpdateChecker(getDescription());
-            scheduler.runDelayedTimerAsync(updateChecker, 5L, 6000L);
+            scheduler.runDelayedTimerAsync(updateChecker, 5L, UpdateChecker.INTERVAL_TICKS);
             pluginManager.registerEvents(new UpdateNotificationListener(this, adventure, updateChecker, scheduler), bootstrap);
         }
 
         scheduler.runDelayedTimerAsync(new NpcProcessorTask(npcRegistry, propertyRegistry, userManager), 60L, 3L);
         scheduler.runDelayedTimerAsync(new HologramRefreshTask(npcRegistry), 60L, 20L);
         scheduler.runDelayedTimerAsync(new SkinCacheCleanTask(skinCache), 1200, 1200);
+        scheduler.runDelayedTimerAsync(userManager::removeExpired, 1200, 1200);
         pluginManager.registerEvents(new ViewableCleanupListener(), bootstrap);
 
         log(ChatColor.WHITE + " * Loading data...");
-        npcRegistry.reload();
+        try {
+            npcRegistry.reload();
+        } catch (StorageException exception) {
+            disableBecause(exception);
+            return;
+        }
         if (configManager.getConfig().autoSaveEnabled()) shutdownTasks.add(npcRegistry::save);
 
         if (bootstrap.movedLegacy()) {
@@ -194,6 +207,7 @@ public class ZNpcsPlus {
         }
 
         NpcApiProvider.register(bootstrap, new ZNpcsPlusApi(npcRegistry, typeRegistry, propertyRegistry, actionRegistry, actionFactory, skinCache, serializerRegistry));
+        apiRegistered = true;
         log(ChatColor.WHITE + " * Loading complete! (" + (System.currentTimeMillis() - before) + "ms)");
         log("");
 
@@ -213,8 +227,14 @@ public class ZNpcsPlus {
         }
     }
 
+    // Running on without the stored npcs would look like they were deleted, and new ones would end up in the wrong place
+    private void disableBecause(StorageException exception) {
+        bootstrap.getLogger().log(Level.SEVERE, "ZNPCsPlus is turned off because its npcs can't be loaded. Nothing was changed. " + exception.getMessage(), exception);
+        Bukkit.getPluginManager().disablePlugin(bootstrap);
+    }
+
     public void onDisable() {
-        NpcApiProvider.unregister();
+        if (apiRegistered) NpcApiProvider.unregister();
         Collections.reverse(shutdownTasks);
         for (Runnable runnable : shutdownTasks) try {
             runnable.run();
@@ -232,6 +252,7 @@ public class ZNpcsPlus {
         versions.put(ServerVersion.V_1_17, LazyLoader.of(() -> new V1_17PacketFactory(scheduler, packetEvents, propertyRegistry, textSerializer, configManager)));
         versions.put(ServerVersion.V_1_19_3, LazyLoader.of(() -> new V1_19_3PacketFactory(scheduler, packetEvents, propertyRegistry, textSerializer, configManager)));
         versions.put(ServerVersion.V_1_20_2, LazyLoader.of(() -> new V1_20_2PacketFactory(scheduler, packetEvents, propertyRegistry, textSerializer, configManager)));
+        versions.put(ServerVersion.V_26_3, LazyLoader.of(() -> new V26_3PacketFactory(scheduler, packetEvents, propertyRegistry, textSerializer, configManager)));
         versions.put(ServerVersion.V_1_21_3, LazyLoader.of(() -> new V1_21_3PacketFactory(scheduler, packetEvents, propertyRegistry, textSerializer, configManager)));
 
         ServerVersion version = packetEvents.getServerManager().getVersion();
@@ -256,8 +277,8 @@ public class ZNpcsPlus {
         manager.registerParser(NpcEntryImpl.class, new NpcEntryParser(npcRegistry, incorrectUsageMessage));
         manager.registerParser(EntityPropertyImpl.class, new EntityPropertyParser(incorrectUsageMessage, propertyRegistry));
         manager.registerParser(Integer.class, new IntegerParser(incorrectUsageMessage));
-        manager.registerParser(Double.class, new DoubleParser(incorrectUsageMessage));
-        manager.registerParser(Float.class, new FloatParser(incorrectUsageMessage));
+        manager.registerParser(Double.class, new FiniteDoubleParser(incorrectUsageMessage));
+        manager.registerParser(Float.class, new FiniteFloatParser(incorrectUsageMessage));
         manager.registerParser(Boolean.class, new BooleanParser(incorrectUsageMessage));
         manager.registerParser(NamedColor.class, new NamedColorParser(incorrectUsageMessage));
         manager.registerParser(InteractionType.class, new InteractionTypeParser(incorrectUsageMessage));

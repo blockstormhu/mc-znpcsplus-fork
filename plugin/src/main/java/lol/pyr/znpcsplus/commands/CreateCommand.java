@@ -1,9 +1,9 @@
 package lol.pyr.znpcsplus.commands;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
 import lol.pyr.znpcsplus.npc.NpcEntryImpl;
+import lol.pyr.znpcsplus.npc.NpcIds;
 import lol.pyr.znpcsplus.npc.NpcRegistryImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeImpl;
 import lol.pyr.znpcsplus.npc.NpcTypeRegistryImpl;
@@ -30,6 +30,8 @@ public class CreateCommand implements CommandHandler {
         Player player = context.ensureSenderIsPlayer();
         
         String id = context.popString();
+        if (!NpcIds.isValid(id)) context.halt(Component.text("An NPC ID can't contain / \\ : * ? \" < > | or start or end with a dot.", NamedTextColor.RED));
+        if (npcRegistry.isUnreadable(id)) context.halt(Component.text("The storage has an NPC with that ID that couldn't be loaded, see the console.", NamedTextColor.RED));
         if (npcRegistry.getById(id) != null) context.halt(Component.text("NPC with that ID already exists.", NamedTextColor.RED));
 
         NpcTypeImpl type;

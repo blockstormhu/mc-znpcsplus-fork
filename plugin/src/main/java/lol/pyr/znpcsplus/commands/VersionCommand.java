@@ -1,5 +1,4 @@
 package lol.pyr.znpcsplus.commands;
-
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandHandler;
 import lol.pyr.director.common.command.CommandExecutionException;
@@ -28,10 +27,12 @@ public class VersionCommand implements CommandHandler {
         String buildId = "";
         try {
             URL jarUrl = getClass().getProtectionDomain().getCodeSource().getLocation();
-            JarFile jarFile = new JarFile(jarUrl.toURI().getPath());
-            Attributes attributes = jarFile.getManifest().getMainAttributes();
+            Attributes attributes;
+            try (JarFile jarFile = new JarFile(jarUrl.toURI().getPath())) {
+                attributes = jarFile.getManifest().getMainAttributes();
+            }
             gitBranch = attributes.getValue("Git-Branch");
-            gitCommitHash = attributes.getValue("Git-Commit-Hash");
+            gitCommitHash = attributes.getValue("Git-Commit");
             buildId = attributes.getValue("Build-Id");
         } catch (IOException | URISyntaxException e) {
             e.printStackTrace();
@@ -53,8 +54,6 @@ public class VersionCommand implements CommandHandler {
         }
         if (buildId != null && !buildId.isEmpty()) {
             versionBuilder.append(" (Build #").append(buildId).append(")");
-        } else {
-            versionBuilder.append(" (Development Build)");
         }
 
         String version = versionBuilder.toString();
