@@ -2,15 +2,33 @@ subprojects {
     apply plugin: "java"
 
     group "lol.pyr"
-    version "2.1.0" + (System.getenv().containsKey("BUILD_ID") ? "-SNAPSHOT" : "")
+    // The release workflow passes the version, for example 2.1.0-bs.1 (upstream version plus our build number)
+    version = findProperty("pluginVersion") ?: "2.1.0-bs.0-dev"
 
     java {
-        toolchain.languageVersion.set(JavaLanguageVersion.of(8))
+        toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    }
+
+    // Built with a current jdk, but servers down to Java 8 have to be able to run it
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 8
+        options.encoding = "UTF-8"
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        testLogging.events "failed", "skipped"
+        testLogging.exceptionFormat "full"
     }
 
     dependencies {
         compileOnly "org.jetbrains:annotations:26.0.1"
         compileOnly "org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT"
+
+        testImplementation "org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT"
+        testImplementation platform("org.junit:junit-bom:5.13.4")
+        testImplementation "org.junit.jupiter:junit-jupiter"
+        testRuntimeOnly "org.junit.platform:junit-platform-launcher"
     }
 
     repositories {
