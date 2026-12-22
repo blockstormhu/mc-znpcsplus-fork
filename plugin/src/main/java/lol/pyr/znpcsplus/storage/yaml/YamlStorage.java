@@ -24,7 +24,9 @@ public class YamlStorage implements NpcStorage {
 
     private final File folder;
     private final NpcSerializer<YamlConfiguration> yamlSerializer;
-    private final Set<String> unreadable = ConcurrentHashMap.newKeySet();
+    private volatile Set<String> unreadable = Collections.emptySet();
+    // Files that aren't named after their npc, they are replaced when the npc is saved and removed when it is deleted
+    private final Map<String, File> misnamed = new ConcurrentHashMap<>();
 
     public YamlStorage(NpcSerializer<YamlConfiguration> yamlSerializer, File folder) {
         this.yamlSerializer = yamlSerializer;
@@ -33,11 +35,11 @@ public class YamlStorage implements NpcStorage {
     }
 
     @Override
-    public Collection<NpcEntryImpl> loadNpcs() {
+    public synchronized Collection<NpcEntryImpl> loadNpcs() {
         File[] files = folder.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(EXTENSION));
         if (files == null) throw new StorageException("The npc folder " + folder + " can't be read");
         Arrays.sort(files);
-        unreadable.clear();
+        Set<String> broken = new HashSet<>();
 
         Map<File, YamlConfiguration> configs = new LinkedHashMap<>();
         for (File file : files) if (file.isFile()) try {
@@ -46,14 +48,15 @@ public class YamlStorage implements NpcStorage {
             if (!config.isSet("id")) config.set("id", nameOf(file));
             configs.put(file, config);
         } catch (IOException | InvalidConfigurationException exception) {
-            markUnreadable(nameOf(file), file, exception);
+            markUnreadable(broken, nameOf(file), file, exception);
         }
 
         // An npc is saved to the file named after its id, so when two files hold the same id that one is the current one
         List<File> ordered = new ArrayList<>(configs.keySet());
-        ordered.sort(Comparator.comparing(file -> !isNamedAfterId(file, configs.get(file))));
+        ordered.sort(Comparator.comparing(file -> rank(file, configs.get(file))));
 
         Map<String, NpcEntryImpl> npcs = new LinkedHashMap<>();
+        Map<String, File> sources = new HashMap<>();
         Set<String> uuids = new HashSet<>();
         for (File file : ordered) {
             YamlConfiguration config = configs.get(file);
@@ -68,21 +71,27 @@ public class YamlStorage implements NpcStorage {
             }
             try {
                 npcs.put(id, (NpcEntryImpl) yamlSerializer.deserialize(config));
+                if (!file.getName().equals(id + EXTENSION)) sources.put(id, file);
             } catch (Exception | LinkageError throwable) {
-                markUnreadable(id, file, throwable);
-                unreadable.add(nameOf(file));
+                markUnreadable(broken, id, file, throwable);
+                broken.add(nameOf(file));
             }
         }
+        misnamed.clear();
+        misnamed.putAll(sources);
+        unreadable = broken;
         return npcs.values();
     }
 
-    private void markUnreadable(String id, File file, Throwable throwable) {
-        unreadable.add(id);
+    private void markUnreadable(Set<String> broken, String id, File file, Throwable throwable) {
+        broken.add(id);
         logger.log(Level.SEVERE, "Failed to load npc file " + file.getName() + ", it is left as it is", throwable);
     }
 
-    private static boolean isNamedAfterId(File file, YamlConfiguration config) {
-        return nameOf(file).equals(config.getString("id").toLowerCase());
+    // Shop.yml can sit next to shop.yml, only the second one is written by the plugin
+    private static int rank(File file, YamlConfiguration config) {
+        String id = config.getString("id").toLowerCase();
+        return file.getName().equals(id + EXTENSION) ? 0 : nameOf(file).equals(id) ? 1 : 2;
     }
 
     private static String nameOf(File file) {
@@ -99,6 +108,7 @@ public class YamlStorage implements NpcStorage {
         boolean success = true;
         for (NpcEntryImpl entry : npcs) try {
             write(yamlSerializer.serialize(entry), fileFor(entry));
+            deleteMisnamed(entry);
         } catch (Exception exception) {
             success = false;
             logger.log(Level.SEVERE, "Failed to save npc with id " + entry.getId(), exception);
@@ -122,12 +132,24 @@ public class YamlStorage implements NpcStorage {
     }
 
     @Override
-    public synchronized void deleteNpc(NpcEntryImpl npc) {
+    public synchronized boolean deleteNpc(NpcEntryImpl npc) {
         try {
             Files.deleteIfExists(fileFor(npc));
+            deleteMisnamed(npc);
+            return true;
         } catch (IOException exception) {
             logger.log(Level.SEVERE, "Failed to delete the file of the npc with id " + npc.getId(), exception);
+            return false;
         }
+    }
+
+    private void deleteMisnamed(NpcEntryImpl entry) throws IOException {
+        File file = misnamed.get(entry.getId());
+        if (file == null) return;
+        Path target = fileFor(entry);
+        // Some file systems don't tell Shop.yml from shop.yml
+        if (file.exists() && !(Files.exists(target) && Files.isSameFile(file.toPath(), target))) Files.delete(file.toPath());
+        misnamed.remove(entry.getId());
     }
 
     private Path fileFor(NpcEntryImpl entry) throws IOException {

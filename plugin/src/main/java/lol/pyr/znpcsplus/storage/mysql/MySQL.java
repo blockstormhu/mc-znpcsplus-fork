@@ -18,14 +18,16 @@ public class MySQL extends Database {
         this.connectionURL = connectionURL;
         properties.setProperty("user", username);
         properties.setProperty("password", password);
-        properties.setProperty("connectTimeout", "10000");
+        properties.setProperty("connectTimeout", "5000");
         properties.setProperty("socketTimeout", "60000");
+        properties.setProperty("sessionVariables", "innodb_lock_wait_timeout=5");
     }
 
     @Override
     public Connection getConnection() throws SQLException {
         // The server closes idle connections, the driver only notices that when it asks
         if (connection != null && !connection.isClosed() && (!connection.getAutoCommit() || connection.isValid(VALIDATION_TIMEOUT_SECONDS))) return connection;
+        close();
         loadDriver();
         connection = DriverManager.getConnection(connectionURL, properties);
         return connection;

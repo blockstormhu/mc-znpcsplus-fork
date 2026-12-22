@@ -19,6 +19,7 @@ import org.bukkit.World;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
@@ -39,6 +40,8 @@ public class NpcRegistryImpl implements NpcRegistry {
     // Held while the storage is used, so that a running save can't bring back an npc that is being deleted
     private final Object storageLock = new Object();
     private boolean loaded = false;
+    // Stored npcs that aren't loaded because their id or uuid is taken, their ids must not be used until the next reload
+    private volatile Set<String> skippedIds = Collections.emptySet();
 
     public NpcRegistryImpl(ConfigManager configManager, NpcStorage storage, PacketFactory packetFactory, TaskScheduler scheduler, EntityPropertyRegistryImpl propertyRegistry, LegacyComponentSerializer textSerializer) {
         this.textSerializer = textSerializer;
@@ -69,7 +72,7 @@ public class NpcRegistryImpl implements NpcRegistry {
 
     private String findConflict(NpcEntryImpl entry) {
         if (npcIdLookupMap.containsKey(entry.getId())) return "An npc with the id " + entry.getId() + " already exists!";
-        if (entry.isSave() && storage.isUnreadable(entry.getId())) return "The storage has an npc with the id " + entry.getId() + " that couldn't be loaded, see the server log!";
+        if (entry.isSave() && isUnreadable(entry.getId())) return "The storage has an npc with the id " + entry.getId() + " that couldn't be loaded, see the server log!";
         if (npcUuidLookupMap.containsKey(entry.getNpc().getUuid())) return "The npc " + entry.getId() + " has the same uuid as the npc " + npcUuidLookupMap.get(entry.getNpc().getUuid()).getId() + "!";
         return null;
     }
@@ -110,7 +113,10 @@ public class NpcRegistryImpl implements NpcRegistry {
             Collection<NpcEntryImpl> entries = storage.loadNpcs();
             synchronized (this) {
                 for (NpcEntryImpl entry : getAll()) if (entry.isSave()) unregister(entry);
-                registerAll(entries);
+                Set<String> skipped = entries.stream().map(NpcEntryImpl::getId).collect(Collectors.toSet());
+                skippedIds = Collections.emptySet();
+                for (NpcEntryImpl entry : registerAll(entries)) skipped.remove(entry.getId());
+                skippedIds = skipped;
             }
             loaded = true;
         }
@@ -192,8 +198,7 @@ public class NpcRegistryImpl implements NpcRegistry {
 
     public NpcEntryImpl create(String id, World world, NpcTypeImpl type, NpcLocation location) {
         id = id.toLowerCase();
-        if (storage.isUnreadable(id)) throw new IllegalArgumentException("The storage has an npc with the id " + id + " that couldn't be loaded, see the server log!");
-        if (!NpcIds.isInsideFolder(id)) throw new IllegalArgumentException("The npc id " + id + " can't be used!");
+        if (isUnreadable(id)) throw new IllegalArgumentException("The storage has an npc with the id " + id + " that couldn't be loaded, see the server log!");
         NpcImpl npc = new NpcImpl(UUID.randomUUID(), propertyRegistry, configManager, textSerializer, world, type, location, packetFactory);
         type.applyDefaultProperties(npc);
         NpcEntryImpl entry = new NpcEntryImpl(id, npc);
@@ -232,19 +237,27 @@ public class NpcRegistryImpl implements NpcRegistry {
 
     @Override
     public void delete(String id) {
-        delete(npcIdLookupMap.get(id.toLowerCase()));
+        tryDelete(id);
     }
 
     @Override
     public void delete(UUID uuid) {
-        delete(npcUuidLookupMap.get(uuid));
+        delete(() -> npcUuidLookupMap.get(uuid));
     }
 
-    private void delete(NpcEntryImpl entry) {
-        if (entry == null) return;
+    /**
+     * @return false if the npc couldn't be deleted from the storage, it comes back with the next reload in that case
+     */
+    public boolean tryDelete(String id) {
+        return delete(() -> getById(id));
+    }
+
+    private boolean delete(Supplier<NpcEntryImpl> lookup) {
         synchronized (storageLock) {
+            NpcEntryImpl entry = lookup.get(); // Not before the lock, a reload replaces the npcs
+            if (entry == null) return true;
             unregister(entry);
-            if (entry.isSave()) storage.deleteNpc(entry);
+            return !entry.isSave() || storage.deleteNpc(entry);
         }
     }
 
@@ -256,12 +269,14 @@ public class NpcRegistryImpl implements NpcRegistry {
     public boolean switchIds(String oldId, String newId) {
         synchronized (storageLock) {
             NpcEntryImpl entry = getById(oldId);
+            if (entry == null || getById(newId) != null) return false;
             NpcEntryImpl newEntry = new NpcEntryImpl(newId, entry.getNpc());
             newEntry.setSave(entry.isSave());
             newEntry.setProcessed(entry.isProcessed());
             newEntry.setAllowCommandModification(entry.isAllowCommandModification());
             if (entry.isSave() && !storage.saveNpcs(Collections.singletonList(newEntry))) return false;
             synchronized (this) {
+                if (getById(newId) != null) return false; // Another plugin was faster, its npc keeps the id
                 unregister(entry);
                 register(newEntry);
             }
@@ -271,12 +286,13 @@ public class NpcRegistryImpl implements NpcRegistry {
     }
 
     public boolean isUnreadable(String id) {
-        return storage.isUnreadable(id);
+        return storage.isUnreadable(id) || skippedIds.contains(id.toLowerCase());
     }
 
     public void unload() {
         npcList.forEach(npcEntry -> npcEntry.getNpc().delete());
         synchronized (storageLock) {
+            loaded = false; // A save that is still waiting would open the storage again
             storage.close();
         }
     }

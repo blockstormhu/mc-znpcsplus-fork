@@ -109,6 +109,31 @@ class NpcRegistryTest {
     }
 
     @Test
+    void theIdOfAStoredNpcThatWasSkippedCantBeUsed() {
+        NpcEntryImpl temporary = server.npc("shop");
+        temporary.setSave(false);
+        registry.register(temporary);
+        storage.npcs.put("shop", server.npc("shop"));
+        registry.reload();
+        registry.delete("shop");
+        assertEquals(1, storage.npcs.size());
+        assertThrows(IllegalArgumentException.class, () -> registry.register(server.npc("shop")));
+        registry.reload();
+        assertNotNull(registry.getById("shop"));
+    }
+
+    @Test
+    void changingAnIdToATakenOneChangesNothing() {
+        registry.reload();
+        registry.register(server.npc("a"));
+        registry.register(server.npc("b"));
+        assertFalse(registry.switchIds("a", "b"));
+        assertFalse(registry.switchIds("missing", "c"));
+        assertNotNull(registry.getById("a"));
+        assertNotNull(registry.getById("b"));
+    }
+
+    @Test
     void clicksAreLookedUpWhileNpcsChange() throws Exception {
         AtomicBoolean stop = new AtomicBoolean();
         List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
@@ -155,9 +180,10 @@ class NpcRegistryTest {
         }
 
         @Override
-        public void deleteNpc(NpcEntryImpl npc) {
+        public boolean deleteNpc(NpcEntryImpl npc) {
             npcs.remove(npc.getId());
             log.add("delete " + npc.getId());
+            return true;
         }
 
         @Override

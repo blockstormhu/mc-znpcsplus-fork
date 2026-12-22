@@ -21,7 +21,8 @@ class SqlStorageTest {
     @TempDir Path folder;
     private TestServer server;
     private final List<String> log = new ArrayList<>();
-    private String refusedId, refusedSql;
+    private String refusedId, refusedSql, storedId;
+    private boolean linkageError;
 
     @BeforeEach
     void setUp() {
@@ -47,6 +48,27 @@ class SqlStorageTest {
         assertFalse(storage.saveNpcs(npcs));
         assertEquals(2, Collections.frequency(log, "rollback"));
         assertEquals(2, Collections.frequency(log, "commit"));
+    }
+
+    @Test
+    void anErrorOfAnotherPluginStoresNothing() {
+        SqlStorage storage = storage();
+        log.clear();
+        linkageError = true;
+        assertThrows(NoClassDefFoundError.class, () -> storage.saveNpcs(Collections.singletonList(server.npc("a"))));
+        assertFalse(log.contains("commit"));
+        assertTrue(log.indexOf("rollback") >= 0 && log.indexOf("rollback") < log.lastIndexOf("autocommit true"), log::toString);
+    }
+
+    @Test
+    void anIdThatOnlyLooksTheSameIsNotDeleted() {
+        SqlStorage storage = storage();
+        storedId = "árus";
+        assertTrue(storage.deleteNpc(server.npc("arus")));
+        assertTrue(log.stream().noneMatch(sql -> sql.startsWith("DELETE")), log::toString);
+        storedId = "arus";
+        assertTrue(storage.deleteNpc(server.npc("arus")));
+        assertEquals(4, log.stream().filter(sql -> sql.startsWith("DELETE")).count());
     }
 
     @Test
@@ -93,11 +115,21 @@ class SqlStorageTest {
         return TestServer.proxy(type, (proxy, method, args) -> {
             if (method.getName().equals("setString") && args[1].equals(refusedId)) throw new SQLException("refused");
             if (method.getName().startsWith("execute")) {
+                if (linkageError && prepared != null) throw new NoClassDefFoundError("test");
                 String sql = prepared == null ? (String) args[0] : prepared;
                 if (refusedSql != null && sql.startsWith(refusedSql)) throw new SQLException("refused");
                 log.add(sql);
-                if (method.getName().equals("executeQuery")) return TestServer.proxy(ResultSet.class, (p, m, a) -> TestServer.empty(m.getReturnType()));
+                if (method.getName().equals("executeQuery")) return result(sql);
             }
+            return TestServer.empty(method.getReturnType());
+        });
+    }
+
+    private ResultSet result(String sql) {
+        Iterator<String> ids = sql.startsWith("SELECT id FROM npcs WHERE") && storedId != null ? Collections.singletonList(storedId).iterator() : Collections.emptyIterator();
+        return TestServer.proxy(ResultSet.class, (proxy, method, args) -> {
+            if (method.getName().equals("next")) return ids.hasNext();
+            if (method.getName().equals("getString")) return ids.next();
             return TestServer.empty(method.getReturnType());
         });
     }

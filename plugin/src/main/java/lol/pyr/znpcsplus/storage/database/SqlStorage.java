@@ -20,7 +20,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -33,6 +32,9 @@ public abstract class SqlStorage implements NpcStorage {
     protected static final String TABLE_NPCS_HOLOGRAMS = "npcs_holograms";
     protected static final String TABLE_NPCS_ACTIONS = "npcs_actions";
 
+    // Commands wait for a running save, so a database that is blocked must not hold it up for every single npc
+    private static final long FALLBACK_LIMIT_MILLIS = 10_000;
+
     private final Logger logger;
     private final PacketFactory packetFactory;
     private final ConfigManager configManager;
@@ -41,7 +43,7 @@ public abstract class SqlStorage implements NpcStorage {
     private final EntityPropertyRegistryImpl propertyRegistry;
     private final LegacyComponentSerializer textSerializer;
     private final Database database;
-    private final Set<String> unreadable = ConcurrentHashMap.newKeySet();
+    private volatile Set<String> unreadable = Collections.emptySet();
 
     protected SqlStorage(Database database, Logger logger, PacketFactory packetFactory, ConfigManager configManager, ActionRegistryImpl actionRegistry, NpcTypeRegistryImpl typeRegistry, EntityPropertyRegistryImpl propertyRegistry, LegacyComponentSerializer textSerializer) {
         this.database = database;
@@ -74,13 +76,13 @@ public abstract class SqlStorage implements NpcStorage {
     public synchronized Collection<NpcEntryImpl> loadNpcs() {
         try {
             return readNpcs();
-        } catch (SQLException exception) {
+        } catch (SQLException | RuntimeException exception) {
             throw new StorageException("The npcs can't be read from the database: " + exception.getMessage(), exception);
         }
     }
 
     private Collection<NpcEntryImpl> readNpcs() throws SQLException {
-        unreadable.clear();
+        Set<String> broken = new HashSet<>();
         Map<String, NpcEntryImpl> npcs = new LinkedHashMap<>();
         Set<UUID> uuids = new HashSet<>();
         try (Statement st = database.getConnection().createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM " + TABLE_NPCS)) {
@@ -90,8 +92,7 @@ public abstract class SqlStorage implements NpcStorage {
                     NpcEntryImpl entry = readNpc(rs, id, uuids);
                     npcs.put(id, entry);
                 } catch (IllegalArgumentException | NullPointerException exception) {
-                    unreadable.add(id.toLowerCase());
-                    logger.log(Level.SEVERE, "Failed to load npc with id " + id + ", it is left as it is", exception);
+                    markUnreadable(broken, String.valueOf(id), exception);
                 }
             }
         }
@@ -103,8 +104,15 @@ public abstract class SqlStorage implements NpcStorage {
         }
         try (Statement st = database.getConnection().createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM " + TABLE_NPCS_HOLOGRAMS + " ORDER BY line")) {
             while (rs.next()) {
-                NpcEntryImpl entry = npcs.get(rs.getString("npc_id"));
-                if (entry != null) entry.getNpc().getHologram().addLine(rs.getString("text"));
+                String id = rs.getString("npc_id");
+                NpcEntryImpl entry = npcs.get(id);
+                if (entry != null) try {
+                    entry.getNpc().getHologram().addLine(rs.getString("text"));
+                } catch (RuntimeException exception) {
+                    // Saving the npc without the line would delete the line
+                    npcs.remove(id);
+                    markUnreadable(broken, id, exception);
+                }
             }
         }
         try (Statement st = database.getConnection().createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM " + TABLE_NPCS_ACTIONS + " ORDER BY action_id")) {
@@ -113,7 +121,13 @@ public abstract class SqlStorage implements NpcStorage {
                 if (entry != null) NpcFields.readAction(actionRegistry, entry.getNpc(), entry.getId(), rs.getString("action_data"));
             }
         }
+        unreadable = broken;
         return npcs.values();
+    }
+
+    private void markUnreadable(Set<String> broken, String id, Exception exception) {
+        broken.add(id.toLowerCase());
+        logger.log(Level.SEVERE, "Failed to load npc with id " + id + ", it is left as it is", exception);
     }
 
     private NpcEntryImpl readNpc(ResultSet rs, String id, Set<UUID> uuids) throws SQLException {
@@ -160,8 +174,8 @@ public abstract class SqlStorage implements NpcStorage {
             } catch (Exception exception) {
                 success = false;
                 logger.log(Level.SEVERE, "Failed to save npc with id " + entry.getId(), exception);
-                if (!isReachable()) {
-                    logger.severe("The database can't be reached, the npcs stay unsaved until the next save.");
+                if (!isReachable() || System.currentTimeMillis() - start > FALLBACK_LIMIT_MILLIS) {
+                    logger.severe("The database can't be reached or is blocked, the npcs stay unsaved until the next save.");
                     break;
                 }
             }
@@ -236,17 +250,32 @@ public abstract class SqlStorage implements NpcStorage {
     }
 
     @Override
-    public synchronized void deleteNpc(NpcEntryImpl entry) {
+    public synchronized boolean deleteNpc(NpcEntryImpl entry) {
         try {
             inTransaction(connection -> {
+                if (!isStoredAs(connection, entry.getId())) return;
                 try (PreparedStatement ps = connection.prepareStatement("DELETE FROM " + TABLE_NPCS + " WHERE id = ?")) {
                     ps.setString(1, entry.getId());
                     ps.executeUpdate();
                 }
                 deleteDetails(connection, entry.getId());
             });
+            return true;
         } catch (SQLException exception) {
             logger.log(Level.SEVERE, "Failed to delete npc with id " + entry.getId(), exception);
+            return false;
+        }
+    }
+
+    // MySQL sees no difference between "arus" and "árus". After a change of the id from one to the other, deleting the
+    // old one would delete the npc itself.
+    private boolean isStoredAs(Connection connection, String id) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT id FROM " + TABLE_NPCS + " WHERE id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) if (id.equalsIgnoreCase(rs.getString("id"))) return true;
+                return false;
+            }
         }
     }
 
@@ -254,21 +283,19 @@ public abstract class SqlStorage implements NpcStorage {
     private void inTransaction(SqlTask task) throws SQLException {
         Connection connection = database.getConnection();
         connection.setAutoCommit(false);
+        boolean committed = false;
         try {
             task.run(connection);
             connection.commit();
-        } catch (SQLException | RuntimeException exception) {
-            try {
-                connection.rollback();
-            } catch (SQLException rollback) {
-                exception.addSuppressed(rollback);
-            }
-            throw exception;
+            committed = true;
         } finally {
+            // Turning auto-commit back on stores what was done so far, so it must only happen after a commit or a rollback
             try {
+                if (!committed) connection.rollback();
                 connection.setAutoCommit(true);
             } catch (SQLException exception) {
-                database.close(); // The connection is broken, the next save opens a new one
+                logger.log(Level.WARNING, "The connection to the database is broken, the next save opens a new one", exception);
+                database.close();
             }
         }
     }

@@ -16,7 +16,7 @@ public interface NpcStorage {
      */
     boolean saveNpcs(Collection<NpcEntryImpl> npcs);
 
-    void deleteNpc(NpcEntryImpl npc);
+    boolean deleteNpc(NpcEntryImpl npc);
 
     /**
      * @return true if the storage holds an npc with this id that couldn't be read, so the id can't be used for another npc

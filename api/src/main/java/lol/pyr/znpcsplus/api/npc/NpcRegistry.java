@@ -36,7 +36,7 @@ public interface NpcRegistry {
 
     /**
      * Creates a new NPC entry
-     * @param id The ID of the NPC entry
+     * @param id The ID of the NPC entry, an npc whose ID contains / or \ can't be saved
      * @param world The {@link World} of the NPC entry
      * @param type The {@link NpcType} of the NPC entry
      * @param location The {@link NpcLocation} of the NPC entry

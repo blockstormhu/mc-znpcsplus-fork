@@ -25,7 +25,9 @@ public class DeleteCommand implements CommandHandler {
     public void run(CommandContext context) throws CommandExecutionException {
         context.setUsage(context.getLabel() + " delete <id>");
         NpcEntryImpl entry = context.parse(NpcEntryImpl.class);
-        npcRegistry.delete(entry.getId());
+        if (!npcRegistry.tryDelete(entry.getId())) {
+            context.halt(Component.text("The NPC is gone, but it couldn't be deleted from the storage, see the console.", NamedTextColor.RED));
+        }
         adventure.sender(context.getSender()).sendMessage(Component.text("Deleted NPC with ID: " + entry.getId(), NamedTextColor.GREEN));
     }
 

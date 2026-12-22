@@ -54,8 +54,10 @@ class NpcImplTest {
     }
 
     @Test
-    void anNpcThatWasMovedToAnotherWorldForgetsPlayersThatLeave() {
-        npc.setWorld("world");
+    void anNpcIsTrackedAgainAfterItWasDeletedAndShown() {
+        npc.delete();
+        server.npc("other").getNpc().show(player).join(); // Runs after the delete on the same thread
+        assertFalse(Viewable.all().contains(npc));
         npc.show(player).join();
         assertTrue(Viewable.all().contains(npc));
     }

@@ -6,6 +6,7 @@ import lol.pyr.znpcsplus.npc.NpcEntryImpl;
 import lol.pyr.znpcsplus.npc.NpcImpl;
 import lol.pyr.znpcsplus.storage.yaml.YamlStorage;
 import lol.pyr.znpcsplus.util.NamedColor;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -91,11 +92,32 @@ class YamlStorageTest {
     }
 
     @Test
+    void anUpperCaseCopyDoesNotReplaceTheCurrentFile() throws IOException {
+        save("shop");
+        write("Shop.yml", read("shop.yml").replace("world: world", "world: old"));
+        Assumptions.assumeTrue(Files.list(data).count() == 2, "needs a case-sensitive file system");
+        assertEquals("world", load().get("shop").getNpc().getWorldName());
+    }
+
+    @Test
+    void aFileWithAnotherNameMovesToTheIdAndIsDeletedWithIt() throws IOException {
+        save("shop");
+        Files.move(data.resolve("shop.yml"), data.resolve("old name.yml"));
+        assertTrue(storage.saveNpcs(load().values()));
+        assertTrue(Files.exists(data.resolve("shop.yml")));
+        assertFalse(Files.exists(data.resolve("old name.yml")));
+
+        Files.move(data.resolve("shop.yml"), data.resolve("old name.yml"));
+        assertTrue(storage.deleteNpc(load().get("shop")));
+        assertTrue(load().isEmpty());
+    }
+
+    @Test
     void anIdCantLeaveTheFolder() throws IOException {
         Files.write(folder.resolve("victim.yml"), "keep: me".getBytes(StandardCharsets.UTF_8));
         NpcEntryImpl entry = server.npc("../victim");
         assertFalse(storage.saveNpcs(Collections.singletonList(entry)));
-        storage.deleteNpc(entry);
+        assertFalse(storage.deleteNpc(entry));
         assertEquals("keep: me", new String(Files.readAllBytes(folder.resolve("victim.yml")), StandardCharsets.UTF_8));
     }
 

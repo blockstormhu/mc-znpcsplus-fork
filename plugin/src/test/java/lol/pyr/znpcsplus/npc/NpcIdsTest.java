@@ -13,9 +13,15 @@ class NpcIdsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "../../config", "..", ".hidden", "a/b", "a\\b", "c:x", "a\nb", "end.", "a*"})
+    @ValueSource(strings = {"", "../../config", "..", ".hidden", "a/b", "a\\b", "c:x", "a\nb", "end.", "a*", "con", "NUL.x", "com1"})
     void idsThatAreNoFileNamesAreRefused(String id) {
         assertFalse(NpcIds.isValid(id));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "Shop: <Main>", "../../config", "...", "nul", "a/b"})
+    void importedNamesBecomeValidIds(String name) {
+        assertTrue(NpcIds.isValid(NpcIds.fromText(name)), NpcIds.fromText(name));
     }
 
     @ParameterizedTest
