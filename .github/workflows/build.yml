@@ -2,17 +2,8 @@ name: Build
 
 on:
   push:
-    branches: [ '**' ]
-    tags-ignore: [ '**' ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.idea/**'
-  pull_request:                        # only fork PRs run here; a same-repo PR shows the push run of its head commit
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.idea/**'
+    branches: [ 2.X ]
+  pull_request:                        # every one, also documentation: the default branch requires this check
   workflow_dispatch:
 
 permissions:
@@ -25,7 +16,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     name: Build
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
