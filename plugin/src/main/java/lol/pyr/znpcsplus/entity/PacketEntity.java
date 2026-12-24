@@ -70,7 +70,8 @@ public class PacketEntity implements PropertyHolder {
             if (type == EntityTypes.PLAYER) packetFactory.spawnPlayer(player, this, properties).join();
             else packetFactory.spawnEntity(player, this, properties);
             if (vehicle != null) {
-                vehicle.spawn(player).thenRun(() -> packetFactory.setPassengers(player, vehicle.getEntityId(), this.getEntityId()));
+                vehicle.spawn(player).join(); // The returned future must not be done before the seat is there
+                packetFactory.setPassengers(player, vehicle.getEntityId(), this.getEntityId());
             }
             Integer vehicleId = this.vehicleId;
             if (vehicleId != null) {
