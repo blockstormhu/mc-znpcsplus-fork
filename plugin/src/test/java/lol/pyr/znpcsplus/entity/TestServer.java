@@ -56,6 +56,8 @@ public class TestServer {
     }
 
     public final List<String> packets = new CopyOnWriteArrayList<>();
+    /** Entity ids whose spawn isn't done until the test completes the future */
+    public final Map<Integer, CompletableFuture<Void>> heldSpawns = new ConcurrentHashMap<>();
     public final LegacyComponentSerializer text = LegacyComponentSerializer.builder().character('&').hexCharacter('#').hexColors().build();
     public final ConfigManager config;
     public final MojangSkinCache skins;
@@ -78,7 +80,9 @@ public class TestServer {
                 packet.append(' ').append(arg instanceof PacketEntity ? ((PacketEntity) arg).getEntityId() : arg instanceof int[] ? Arrays.toString((int[]) arg) : arg instanceof Number ? arg : "_");
             }
             packets.add(packet.toString());
-            return CompletableFuture.class.isAssignableFrom(method.getReturnType()) ? CompletableFuture.completedFuture(null) : null;
+            if (!CompletableFuture.class.isAssignableFrom(method.getReturnType())) return null;
+            CompletableFuture<Void> held = args[1] instanceof PacketEntity ? heldSpawns.get(((PacketEntity) args[1]).getEntityId()) : null;
+            return held != null ? held : CompletableFuture.completedFuture(null);
         });
         properties = new EntityPropertyRegistryImpl(skins, config);
         properties.registerTypes(packetFactory, text, scheduler);
