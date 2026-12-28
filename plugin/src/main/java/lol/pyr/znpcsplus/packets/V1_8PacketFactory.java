@@ -19,6 +19,7 @@ import lol.pyr.znpcsplus.entity.EntityPropertyImpl;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
 import lol.pyr.znpcsplus.entity.PacketEntity;
 import lol.pyr.znpcsplus.entity.properties.attributes.AttributeProperty;
+import lol.pyr.znpcsplus.packets.text.PacketText;
 import lol.pyr.znpcsplus.scheduling.TaskScheduler;
 import lol.pyr.znpcsplus.skin.BaseSkinDescriptor;
 import lol.pyr.znpcsplus.util.LazyLoader;
@@ -26,7 +27,7 @@ import lol.pyr.znpcsplus.util.NamedColor;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import lol.pyr.znpcsplus.util.PapiUtil;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -117,8 +118,8 @@ public class V1_8PacketFactory implements PacketFactory {
                 ));
         skinned(player, properties, new UserProfile(entity.getUuid(), Integer.toString(entity.getEntityId()))).thenAccept(profile -> {
             sendPacket(player, new WrapperPlayServerPlayerInfo(
-                    WrapperPlayServerPlayerInfo.Action.ADD_PLAYER, new WrapperPlayServerPlayerInfo.PlayerData(
-                            displayName, profile, GameMode.CREATIVE, 1)));
+                    WrapperPlayServerPlayerInfo.Action.ADD_PLAYER, PacketText.playerData(
+                            GsonComponentSerializer.gson().serialize(displayName), profile, GameMode.CREATIVE, 1)));
             future.complete(null);
         });
         return future;
@@ -128,19 +129,13 @@ public class V1_8PacketFactory implements PacketFactory {
     public void removeTabPlayer(Player player, PacketEntity entity) {
         if (entity.getType() != EntityTypes.PLAYER) return;
         sendPacket(player, new WrapperPlayServerPlayerInfo(
-                WrapperPlayServerPlayerInfo.Action.REMOVE_PLAYER, new WrapperPlayServerPlayerInfo.PlayerData(null,
+                WrapperPlayServerPlayerInfo.Action.REMOVE_PLAYER, PacketText.playerData(null,
                 new UserProfile(entity.getUuid(), null), null, -1)));
     }
 
     @Override
     public void createTeam(Player player, PacketEntity entity, NamedColor namedColor) {
-        sendPacket(player, new WrapperPlayServerTeams("npc_team_" + entity.getEntityId(), WrapperPlayServerTeams.TeamMode.CREATE, new WrapperPlayServerTeams.ScoreBoardTeamInfo(
-                Component.text(" "), null, null,
-                WrapperPlayServerTeams.NameTagVisibility.NEVER,
-                WrapperPlayServerTeams.CollisionRule.NEVER,
-                namedColor == null ? NamedTextColor.WHITE : NamedTextColor.NAMES.value(namedColor.name().toLowerCase()),
-                WrapperPlayServerTeams.OptionData.NONE
-        )));
+        sendPacket(player, new WrapperPlayServerTeams("npc_team_" + entity.getEntityId(), WrapperPlayServerTeams.TeamMode.CREATE, PacketText.hiddenNameTeam(namedColor == null ? "white" : namedColor.name().toLowerCase())));
         sendPacket(player, new WrapperPlayServerTeams("npc_team_" + entity.getEntityId(), WrapperPlayServerTeams.TeamMode.ADD_ENTITIES, (WrapperPlayServerTeams.ScoreBoardTeamInfo) null,
                 entity.getType() == EntityTypes.PLAYER ? Integer.toString(entity.getEntityId()) : entity.getUuid().toString()));
     }
@@ -227,8 +222,8 @@ public class V1_8PacketFactory implements PacketFactory {
     public void updateDisplayName(Player player, PacketEntity entity, Component displayName) {
         if (entity.getType() != EntityTypes.PLAYER) return;
         sendPacket(player, new WrapperPlayServerPlayerInfo(
-                WrapperPlayServerPlayerInfo.Action.UPDATE_DISPLAY_NAME, new WrapperPlayServerPlayerInfo.PlayerData(
-                    displayName,
+                WrapperPlayServerPlayerInfo.Action.UPDATE_DISPLAY_NAME, PacketText.playerData(
+                    GsonComponentSerializer.gson().serialize(displayName),
                     new UserProfile(entity.getUuid(), null), null, -1
                 )
         ));

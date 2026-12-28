@@ -1,9 +1,8 @@
 package lol.pyr.znpcsplus;
-import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.PacketEventsAPI;
+import com.github.retrooper.packetevents.event.PacketListenerCommon;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.manager.server.ServerVersion;
-import io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder;
 import lol.pyr.director.adventure.command.CommandContext;
 import lol.pyr.director.adventure.command.CommandManager;
 import lol.pyr.director.adventure.command.MultiCommand;
@@ -86,10 +85,7 @@ public class ZNpcsPlus {
 
     public ZNpcsPlus(ZNpcsPlusBootstrap bootstrap) {
         this.bootstrap = bootstrap;
-        packetEvents = SpigotPacketEventsBuilder.build(bootstrap);
-        PacketEvents.setAPI(packetEvents);
-        packetEvents.getSettings().checkForUpdates(false);
-        packetEvents.load();
+        packetEvents = PacketEventsSource.load(bootstrap);
 
         configManager = new ConfigManager(getDataFolder());
         skinCache = new MojangSkinCache(configManager, new File(getDataFolder(), "skins"));
@@ -116,7 +112,11 @@ public class ZNpcsPlus {
 
         log(ChatColor.WHITE + " * Initializing libraries...");
 
-        packetEvents.init();
+        if (!PacketEventsSource.start(packetEvents)) {
+            bootstrap.getLogger().severe("ZNPCsPlus is turned off because packetevents did not start. Look for its error above, and install a version of it that supports this server.");
+            Bukkit.getPluginManager().disablePlugin(bootstrap);
+            return;
+        }
 
         BukkitAudiences adventure = BukkitAudiences.create(bootstrap);
         shutdownTasks.add(adventure::close);
@@ -160,8 +160,9 @@ public class ZNpcsPlus {
 
         typeRegistry.registerDefault(packetEvents, propertyRegistry);
         actionRegistry.registerTypes(scheduler, adventure, textSerializer, bungeeConnector);
-        packetEvents.getEventManager().registerListener(new InteractionPacketListener(userManager, npcRegistry, typeRegistry, scheduler), PacketListenerPriority.MONITOR);
-        packetEvents.getEventManager().registerListener(new ClientPacketListener(configManager), PacketListenerPriority.LOWEST);
+        PacketListenerCommon interactions = packetEvents.getEventManager().registerListener(new InteractionPacketListener(userManager, npcRegistry, typeRegistry, scheduler), PacketListenerPriority.MONITOR);
+        PacketListenerCommon clients = packetEvents.getEventManager().registerListener(new ClientPacketListener(configManager), PacketListenerPriority.LOWEST);
+        shutdownTasks.add(() -> packetEvents.getEventManager().unregisterListeners(interactions, clients));
         new Metrics(bootstrap, 18244);
         pluginManager.registerEvents(new UserListener(userManager), bootstrap);
 
@@ -243,7 +244,7 @@ public class ZNpcsPlus {
             throwable.printStackTrace();
         }
         shutdownTasks.clear();
-        PacketEvents.getAPI().terminate();
+        PacketEventsSource.stop(packetEvents);
     }
 
     private PacketFactory setupPacketFactory(TaskScheduler scheduler, EntityPropertyRegistryImpl propertyRegistry, ConfigManager configManager) {

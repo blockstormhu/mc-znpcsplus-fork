@@ -5,6 +5,9 @@ BlockStorm's public fork of the ZNPCsPlus NPC plugin.
 - **Upstream:** [Pyrbu/ZNPCsPlus](https://github.com/Pyrbu/ZNPCsPlus).
 - **Default branch:** `2.X`.
 - **Build:** `./gradlew build` (CI uses JDK 21, as in `.github/workflows/`).
+- **Jars:** `smallJar` (`ZNPCsPlus-<version>.jar`, the default) uses the packetevents plugin and the Adventure of the server;
+  `shadowJar` makes the `-bundled` one. `checkJars`, part of `build`, fails when a library is in the wrong one. Only
+  `PacketEventsSource` may load, start or stop packetevents: in the small jar it belongs to all plugins of the server.
 - **Syncing from upstream:** a sync must keep this fork's `README.md` and this file; upstream's `README.md` must not
   replace ours.
 - **README:** `README.md` is always kept up to date: a change that affects what it says (features, platforms,

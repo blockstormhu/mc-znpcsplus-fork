@@ -7,13 +7,10 @@ import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.nbt.NBTCompound;
 import com.github.retrooper.packetevents.protocol.nbt.NBTInt;
 import com.github.retrooper.packetevents.protocol.nbt.NBTNumber;
-import com.github.retrooper.packetevents.protocol.nbt.codec.NBTCodec;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import lol.pyr.znpcsplus.api.entity.EntityProperty;
 import lol.pyr.znpcsplus.entity.EntityPropertyRegistryImpl;
 import lol.pyr.znpcsplus.packets.PacketFactory;
+import lol.pyr.znpcsplus.packets.text.PacketText;
 import lol.pyr.znpcsplus.util.NpcLocation;
 import lol.pyr.znpcsplus.util.Viewable;
 
@@ -56,14 +53,8 @@ public class HologramItem extends HologramLine<ItemStack> {
     }
 
     private static boolean ensureValidNbt(String nbtString) {
-        JsonElement nbtJson;
         try {
-            nbtJson = JsonParser.parseString(nbtString);
-        } catch (JsonSyntaxException e) {
-            return false;
-        }
-        try {
-            NBTCodec.jsonToNBT(nbtJson);
+            PacketText.nbt(nbtString);
         } catch (Exception ignored) {
             return false;
         }
@@ -78,13 +69,13 @@ public class HologramItem extends HologramLine<ItemStack> {
         if (indexOfNbt != -1) {
             typeName = serializedItem.substring(0, indexOfNbt);
             String nbtString = serializedItem.substring(indexOfNbt);
-            JsonElement nbtJson = null;
+            NBTCompound stored = null;
             try {
-                nbtJson = JsonParser.parseString(nbtString);
-            } catch (Exception ignored) {
+                stored = PacketText.nbt(nbtString);
+            } catch (IllegalArgumentException ignored) {
             }
-            if (nbtJson != null) {
-                nbt = (NBTCompound) NBTCodec.jsonToNBT(nbtJson);
+            if (stored != null) {
+                nbt = stored;
                 NBTNumber nbtAmount = nbt.getNumberTagOrNull("Count");
                 if (nbtAmount != null) {
                     nbt.removeTag("Count");
@@ -104,6 +95,6 @@ public class HologramItem extends HologramLine<ItemStack> {
         if (nbt == null) nbt = new NBTCompound();
         if (getValue().getAmount() > 1) nbt.setTag("Count", new NBTInt(getValue().getAmount()));
         if (nbt.isEmpty()) return "item:" + getValue().getType().getName().toString().replace("minecraft:", "");
-        return "item:" + getValue().getType().getName().toString().replace("minecraft:", "") + NBTCodec.nbtToJson(nbt, true);
+        return "item:" + getValue().getType().getName().toString().replace("minecraft:", "") + PacketText.json(nbt);
     }
 }

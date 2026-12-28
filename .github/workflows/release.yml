@@ -59,12 +59,13 @@ jobs:
           GIT_COMMIT: ${{ github.sha }}
         run: |
           ./gradlew --no-daemon build "-PpluginVersion=$PLUGIN_VERSION"
-          test -s "plugin/build/libs/ZNPCsPlus-$PLUGIN_VERSION.jar"
 
           cd plugin/build/libs
-          sha256sum "ZNPCsPlus-$PLUGIN_VERSION.jar" > SHA256SUMS
+          test -s "ZNPCsPlus-$PLUGIN_VERSION.jar"
+          test -s "ZNPCsPlus-$PLUGIN_VERSION-bundled.jar"
+          sha256sum "ZNPCsPlus-$PLUGIN_VERSION.jar" "ZNPCsPlus-$PLUGIN_VERSION-bundled.jar" > SHA256SUMS
 
-      - name: Hand the jar to the publish job
+      - name: Hand the jars to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -84,15 +85,18 @@ jobs:
       contents: write
 
     steps:
-      - name: Get the jar
+      - name: Get the jars
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
 
-      - name: Publish the release with the jar and checksums
+      - name: Publish the release with both jars and checksums
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          NOTES: >-
+            `ZNPCsPlus-<version>.jar` is the normal one and needs the packetevents plugin (2.15.1 or newer) on the server.
+            The `-bundled` jar has packetevents inside and needs nothing else.
         run: |
           sha256sum --check SHA256SUMS
           # the build job can't see drafts, only a token that can write does
@@ -101,6 +105,6 @@ jobs:
             exit 1
           fi
           if [[ "$TAG_NAME" == *-rc.* ]]; then PRERELEASE=true; fi
-          gh release create "$TAG_NAME" --draft --target "$GITHUB_SHA" --title "$TAG_NAME" --generate-notes ${PRERELEASE:+--prerelease}
-          gh release upload "$TAG_NAME" "ZNPCsPlus-${TAG_NAME#v}.jar" SHA256SUMS
+          gh release create "$TAG_NAME" --draft --target "$GITHUB_SHA" --title "$TAG_NAME" --notes "$NOTES" --generate-notes ${PRERELEASE:+--prerelease}
+          gh release upload "$TAG_NAME" "ZNPCsPlus-${TAG_NAME#v}.jar" "ZNPCsPlus-${TAG_NAME#v}-bundled.jar" SHA256SUMS
           gh release edit "$TAG_NAME" --draft=false
