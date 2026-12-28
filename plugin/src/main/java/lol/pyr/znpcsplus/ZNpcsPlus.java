@@ -112,8 +112,9 @@ public class ZNpcsPlus {
 
         log(ChatColor.WHITE + " * Initializing libraries...");
 
-        if (!PacketEventsSource.start(packetEvents)) {
-            bootstrap.getLogger().severe("ZNPCsPlus is turned off because packetevents did not start. Look for its error above, and install a version of it that supports this server.");
+        String problem = PacketEventsSource.start(packetEvents);
+        if (problem != null) {
+            bootstrap.getLogger().severe("ZNPCsPlus is turned off because " + problem);
             Bukkit.getPluginManager().disablePlugin(bootstrap);
             return;
         }

@@ -37,21 +37,14 @@ ext {
 }
 
 // Everything inside, packetevents too
+// Shown by /npc version
+def buildInformation = ['Git-Branch': gitBranch, 'Git-Commit': gitCommitHash, 'Build-Id': buildId].findAll { it.value?.trim() }
+
 shadowJar {
     archivesBaseName = "ZNPCsPlus"
     archiveClassifier.set "bundled"
 
-    manifest {
-        if (gitBranch?.trim()) {
-            attributes('Git-Branch': gitBranch)
-        }
-        if (gitCommitHash?.trim()) {
-            attributes('Git-Commit': gitCommitHash)
-        }
-        if (buildId?.trim()) {
-            attributes('Build-Id': buildId)
-        }
-    }
+    manifest { attributes(buildInformation) }
 
     relocate "org.objectweb.asm", "lol.pyr.znpcsplus.libraries.asm"
     relocate "me.lucko.jarrelocator", "lol.pyr.znpcsplus.libraries.jarrelocator"
@@ -98,6 +91,7 @@ def smallJar = tasks.register("smallJar", Jar) {
     description = "Builds the jar that uses the packetevents plugin of the server."
     archiveBaseName = "ZNPCsPlus"
     archiveClassifier = ""
+    manifest { attributes(buildInformation) }
     from(zipTree(renamedPart.flatMap { it.archiveFile })) { exclude "META-INF/MANIFEST.MF" }
     from(sourceSets.main.output) { include textPackage }
     filesMatching("plugin.yml") { filter { line -> line == "softdepend:" ? "depend:\n  - packetevents\n\nsoftdepend:" : line } }
@@ -131,6 +125,11 @@ tasks.register("checkJars") {
             new org.objectweb.asm.ClassReader(text.getBytes("ISO-8859-1")).accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
                 org.objectweb.asm.MethodVisitor visitMethod(int access, String method, String type, String signature, String[] exceptions) {
                     new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        // The type of the value is not in the descriptor of EntityData, so look at the kind of data
+                        void visitFieldInsn(int opcode, String owner, String field, String descriptor) {
+                            expect(!owner.endsWith("/EntityDataTypes") || !field.contains("COMPONENT"), "a text goes to packetevents, use PacketText: $name uses $field")
+                        }
+
                         void visitMethodInsn(int opcode, String owner, String called, String descriptor, boolean isInterface) {
                             expect(!(owner ==~ "(com|io)/github/retrooper/.*") || !descriptor.contains("libraries/"),
                                     "a type of a renamed library goes to packetevents, use PacketText: $name calls $owner.$called")

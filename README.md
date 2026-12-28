@@ -61,7 +61,7 @@ This fork modifies the original project (first on 2026-11-19, last on 2026-12-28
 | Minecraft | 1.8 to 26.4 |
 | Server | Spigot, Paper or Folia |
 | Java | 8 or newer |
-| packetevents | `ZNPCsPlus-<version>.jar` needs the plugin, 2.15.1 or newer; `ZNPCsPlus-<version>-bundled.jar` does not |
+| packetevents | `ZNPCsPlus-<version>.jar` needs the plugin (2.15.1 or newer recommended, older than 2.14.0 is refused); `ZNPCsPlus-<version>-bundled.jar` does not |
 
 ## Documentation
 

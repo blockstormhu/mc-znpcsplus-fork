@@ -7,6 +7,7 @@ import com.github.retrooper.packetevents.manager.player.PlayerManager;
 import com.github.retrooper.packetevents.manager.protocol.ProtocolManager;
 import com.github.retrooper.packetevents.manager.server.ServerManager;
 import com.github.retrooper.packetevents.netty.NettyManager;
+import com.github.retrooper.packetevents.util.PEVersion;
 import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,7 @@ class PacketEventsSourceTest {
 
         PacketEventsAPI<Plugin> used = PacketEventsSource.load(null);
         assertSame(server, used);
-        assertTrue(PacketEventsSource.start(used));
+        assertNull(PacketEventsSource.start(used));
         PacketEventsSource.stop(used);
 
         assertEquals(Collections.emptyList(), calls);
@@ -50,19 +51,31 @@ class PacketEventsSourceTest {
 
     @Test
     void aPacketeventsThatDoesNotRunIsNoticed() {
-        assertFalse(PacketEventsSource.start(new ServerApi(false, false)));
-        assertFalse(PacketEventsSource.start(new ServerApi(true, true)));
+        assertNotNull(PacketEventsSource.start(null));
+        assertNotNull(PacketEventsSource.start(new ServerApi(false, false)));
+        assertNotNull(PacketEventsSource.start(new ServerApi(true, true)));
+    }
+
+    @Test
+    void aPacketeventsThatIsTooOldIsNamed() {
+        ServerApi old = new ServerApi(true, false);
+        old.version = new PEVersion(2, 13, 0);
+        assertTrue(PacketEventsSource.start(old).contains("2.13.0"));
+        old.version = PacketEventsSource.OLDEST;
+        assertNull(PacketEventsSource.start(old));
     }
 
     private class ServerApi extends PacketEventsAPI<Plugin> {
         private final boolean initialized;
         private final boolean terminated;
+        private PEVersion version = super.getVersion();
 
         ServerApi(boolean initialized, boolean terminated) {
             this.initialized = initialized;
             this.terminated = terminated;
         }
 
+        @Override public PEVersion getVersion() { return version; }
         @Override public void load() { calls.add("load"); }
         @Override public boolean isLoaded() { return true; }
         @Override public void init() { calls.add("init"); }
