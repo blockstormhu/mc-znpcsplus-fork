@@ -127,7 +127,7 @@ public class EntityPropertyRegistryImpl implements EntityPropertyRegistry {
         register(new NameProperty(textSerializer, legacyNames, optionalComponents));
         register(new DummyProperty<>("display_name", String.class));
         register(new TabListDisplayNameProperty(packetFactory, textSerializer));
-        register(new DinnerboneProperty(legacyNames, optionalComponents));
+        register(new DinnerboneProperty(optionalComponents));
 
         register(new DummyProperty<>("look", LookType.FIXED));
         register(new DummyProperty<>("look_distance", configManager.getConfig().lookPropertyDistance()));
@@ -415,7 +415,7 @@ public class EntityPropertyRegistryImpl implements EntityPropertyRegistry {
         else if (ver.isNewerThanOrEquals(ServerVersion.V_1_10)) rabbitIndex = 13;
         else if (ver.isNewerThanOrEquals(ServerVersion.V_1_9)) rabbitIndex = 12;
         else rabbitIndex = 18;
-        register(new RabbitTypeProperty(rabbitIndex, legacyBooleans, legacyNames, optionalComponents));
+        register(new RabbitTypeProperty(rabbitIndex, legacyBooleans, optionalComponents));
 
         // Sheep
         int sheepIndex;

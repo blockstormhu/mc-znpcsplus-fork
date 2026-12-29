@@ -19,7 +19,7 @@
 
 ZNPCsPlus lets server admins place fake entities (players, villagers, zombies and most other mob types) that players can
 click to run commands, get messages or switch servers on a BungeeCord-style network. Everything is sent as packets, so
-the NPCs are not real entities on the server. One jar runs on every version from 1.8 to 26.4; download it from the
+the NPCs are not real entities on the server. It runs on every version from 1.8 to 26.4; download it from the
 [releases](https://github.com/blockstormhu/mc-znpcsplus-fork/releases).
 
 > BlockStorm's fork of [Pyrbu/ZNPCsPlus](https://github.com/Pyrbu/ZNPCsPlus).
@@ -37,7 +37,7 @@ the NPCs are not real entities on the server. One jar runs on every version from
 
 ## What this fork changes
 
-This fork modifies the original project (first on 2026-11-19, last on 2026-12-24).
+This fork modifies the original project (first on 2026-11-19, last on 2026-12-28).
 
 - **New versions:** support for Minecraft 26.3 and 26.4, and left clicks work again since 26.1.
 - **Security:** a player can only click NPCs they can see and reach, `/npc skin` only uploads pictures from the `skins`
@@ -48,6 +48,8 @@ This fork modifies the original project (first on 2026-11-19, last on 2026-12-24
   their glow color, and one that can't be imported doesn't stop the rest.
 - **Stability:** fixes for errors when NPCs change while players join or click, for riding NPCs and failed skin downloads.
 - **Updates:** the update notice looks at the releases of this fork.
+- **Two jars:** the normal one uses the [packetevents](https://modrinth.com/plugin/packetevents) plugin of the server, like
+  other plugins do; `-bundled` has everything inside, as before.
 - **Build:** unit tests, CI on every commit, a release workflow and Dependabot.
 
 [The full difference from upstream](https://github.com/Pyrbu/ZNPCsPlus/compare/2.X...blockstormhu:mc-znpcsplus-fork:2.X).
@@ -56,9 +58,10 @@ This fork modifies the original project (first on 2026-11-19, last on 2026-12-24
 
 | What | Notes |
 | --- | --- |
-| Minecraft | 1.8 to 26.4, one jar |
+| Minecraft | 1.8 to 26.4 |
 | Server | Spigot, Paper or Folia |
 | Java | 8 or newer |
+| packetevents | `ZNPCsPlus-<version>.jar` needs the plugin (2.15.1 or newer recommended, older than 2.14.0 is refused); `ZNPCsPlus-<version>-bundled.jar` does not |
 
 ## Documentation
 

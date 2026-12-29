@@ -36,21 +36,15 @@ ext {
     buildId = System.getenv('BUILD_ID') ?: ''
 }
 
+// Everything inside, packetevents too
+// Shown by /npc version
+def buildInformation = ['Git-Branch': gitBranch, 'Git-Commit': gitCommitHash, 'Build-Id': buildId].findAll { it.value?.trim() }
+
 shadowJar {
     archivesBaseName = "ZNPCsPlus"
-    archiveClassifier.set ""
+    archiveClassifier.set "bundled"
 
-    manifest {
-        if (gitBranch?.trim()) {
-            attributes('Git-Branch': gitBranch)
-        }
-        if (gitCommitHash?.trim()) {
-            attributes('Git-Commit': gitCommitHash)
-        }
-        if (buildId?.trim()) {
-            attributes('Build-Id': buildId)
-        }
-    }
+    manifest { attributes(buildInformation) }
 
     relocate "org.objectweb.asm", "lol.pyr.znpcsplus.libraries.asm"
     relocate "me.lucko.jarrelocator", "lol.pyr.znpcsplus.libraries.jarrelocator"
@@ -68,4 +62,93 @@ shadowJar {
     minimize()
 }
 
-tasks.assemble.dependsOn shadowJar
+// The plain jar would get the name of the small one, and it can't run
+tasks.named("jar") { enabled = false }
+
+// The default: uses the packetevents plugin of the server. Texts go to it as JSON, in lol.pyr.znpcsplus.packets.text. That
+// package has to use the Adventure and Gson of the server under their real names, so it is not in the renamed part of the jar.
+def textPackage = "lol/pyr/znpcsplus/packets/text/**"
+
+def renamedPart = tasks.register("renamedPart", com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    destinationDirectory = layout.buildDirectory.dir("small-jar")
+    archiveFileName = "renamed.jar"
+    from(sourceSets.main.output) { exclude textPackage }
+    configurations = [project.configurations.runtimeClasspath]
+    dependencies { exclude(dependency("com.github.retrooper:.*")) }
+    exclude "**/module-info.class"
+    def renamed = { from, to -> relocate from, "lol.pyr.znpcsplus.libraries.$to" }
+    renamed "org.bstats", "bstats"
+    renamed "net.kyori", "kyori"
+    renamed "org.checkerframework", "checkerframework"
+    renamed "com.google.gson", "gson"
+    renamed "org.yaml.snakeyaml", "snakeyaml"
+    renamed "space.arim.dazzleconf", "dazzleconf"
+    renamed "lol.pyr.director", "command"
+}
+
+def smallJar = tasks.register("smallJar", Jar) {
+    group = "build"
+    description = "Builds the jar that uses the packetevents plugin of the server."
+    archiveBaseName = "ZNPCsPlus"
+    archiveClassifier = ""
+    manifest { attributes(buildInformation) }
+    from(zipTree(renamedPart.flatMap { it.archiveFile })) { exclude "META-INF/MANIFEST.MF" }
+    from(sourceSets.main.output) { include textPackage }
+    filesMatching("plugin.yml") { filter { line -> line == "softdepend:" ? "depend:\n  - packetevents\n\nsoftdepend:" : line } }
+}
+
+tasks.register("checkJars") {
+    description = "Fails when a library is in the wrong jar or under the wrong name."
+    def small = smallJar.flatMap { it.archiveFile }
+    def bundled = tasks.named("shadowJar").flatMap { it.archiveFile }
+    inputs.files(small, bundled)
+    doLast {
+        def problems = []
+        def read = { file, check ->
+            new java.util.zip.ZipFile(file).withCloseable { zip ->
+                zip.entries().findAll { it.name == "plugin.yml" || it.name.endsWith(".class") && !it.name.endsWith("module-info.class") }.each {
+                    check(it.name.replaceFirst("^META-INF/versions/[0-9]+/", ""), zip.getInputStream(it).getText("ISO-8859-1"))
+                }
+            }
+        }
+        def expect = { fine, problem -> if (!fine) problems << problem }
+        def needsPlugin = "\ndepend:\n  - packetevents\n"
+        read(small.get().asFile) { name, text ->
+            if (name == "plugin.yml") { expect(text.contains(needsPlugin), "the small jar does not ask for the packetevents plugin"); return }
+            expect(name.startsWith("lol/pyr/"), "the small jar contains $name")
+            expect(!name.contains("/libraries/packetevents/") && !text.contains("libraries/packetevents/"), "the small jar has or uses a packetevents of its own: $name")
+            if (name.startsWith("lol/pyr/znpcsplus/packets/text/")) {
+                expect(!text.contains("libraries/"), "a renamed library is used in the package that must not have one: $name")
+                return
+            }
+            expect(!text.contains("net/kyori/"), "the Adventure of the server is used outside of packets/text: $name")
+            new org.objectweb.asm.ClassReader(text.getBytes("ISO-8859-1")).accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                org.objectweb.asm.MethodVisitor visitMethod(int access, String method, String type, String signature, String[] exceptions) {
+                    new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                        // The type of the value is not in the descriptor of EntityData, so look at the kind of data
+                        void visitFieldInsn(int opcode, String owner, String field, String descriptor) {
+                            expect(!owner.endsWith("/EntityDataTypes") || !field.contains("COMPONENT"), "a text goes to packetevents, use PacketText: $name uses $field")
+                        }
+
+                        void visitMethodInsn(int opcode, String owner, String called, String descriptor, boolean isInterface) {
+                            expect(!(owner ==~ "(com|io)/github/retrooper/.*") || !descriptor.contains("libraries/"),
+                                    "a type of a renamed library goes to packetevents, use PacketText: $name calls $owner.$called")
+                        }
+                    }
+                }
+            }, 0)
+        }
+        def own = false
+        read(bundled.get().asFile) { name, text ->
+            if (name == "plugin.yml") { expect(!text.contains(needsPlugin), "the bundled jar asks for the packetevents plugin"); return }
+            expect(name.startsWith("lol/pyr/"), "the bundled jar contains $name")
+            expect(!(text =~ /(com|io)\/github\/retrooper\//), "the bundled jar uses the packetevents plugin: $name")
+            own |= name == "lol/pyr/znpcsplus/libraries/packetevents/api/PacketEvents.class"
+        }
+        expect(own, "the bundled jar has no packetevents")
+        if (problems) throw new GradleException("${problems.size()} problems in the jars:\n  " + problems.take(20).join("\n  "))
+    }
+}
+
+tasks.assemble.dependsOn shadowJar, smallJar
+tasks.check.dependsOn "checkJars"
