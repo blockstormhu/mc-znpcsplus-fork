@@ -293,7 +293,7 @@ public class EntityPropertyRegistryImpl implements EntityPropertyRegistry {
         else horseIndex = 16;
         int horseEating = ver.isNewerThanOrEquals(ServerVersion.V_1_12) ? 0x10 : 0x20;
         register(new BitsetProperty("is_tame", horseIndex, 0x02, false, legacyBooleans));
-        if (ver.isOlderThan(ServerVersion.V_1_21)) {
+        if (ver.isOlderThan(ServerVersion.V_1_21_5)) {
             register(new BitsetProperty("is_saddled", horseIndex, 0x04, false, legacyBooleans));
         }
         register(new BitsetProperty("is_eating", horseIndex, horseEating, false, legacyBooleans));

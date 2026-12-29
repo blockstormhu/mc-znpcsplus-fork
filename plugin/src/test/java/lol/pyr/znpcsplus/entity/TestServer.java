@@ -39,6 +39,7 @@ import java.util.logging.Logger;
  * The parts of a server that npcs need, without a server. Packets are written down as text instead of being sent.
  */
 public class TestServer {
+    static volatile ServerVersion version = ServerVersion.V_1_8_8;
     private static final Map<String, World> WORLDS = new ConcurrentHashMap<>();
 
     static {
@@ -155,7 +156,7 @@ public class TestServer {
         @Override public boolean isInitialized() { return true; }
         @Override public boolean isTerminated() { return false; }
         @Override public Plugin getPlugin() { return null; }
-        @Override public ServerManager getServerManager() { return () -> ServerVersion.V_1_8_8; }
+        @Override public ServerManager getServerManager() { return () -> version; }
         @Override public ProtocolManager getProtocolManager() { return null; }
         @Override public PlayerManager getPlayerManager() { return null; }
         @Override public NettyManager getNettyManager() { return null; }
